@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { createClient } from '@supabase/supabase-js'
 import { createAdminClient } from '@/lib/supabase/admin'
 
 type Ctx = { params: Promise<{ slug: string[] }> }
@@ -17,11 +18,12 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
     const { slug } = await paramsPromise
     const method = req.method
 
-    if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
-        console.error("[Mock] Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY")
-        return new NextResponse("Server Configuration Error: Missing Supabase URL/Service Key", { status: 500 })
+    const { NEXT_PUBLIC_SUPABASE_URL: url, NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey, SUPABASE_SERVICE_ROLE_KEY: serviceKey } = process.env
+    if (!url || !anonKey || !serviceKey) {
+        console.error("[Mock] Missing NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY or SUPABASE_SERVICE_ROLE_KEY")
+        return new NextResponse("Server Configuration Error: Missing Supabase env", { status: 500 })
     }
-    // Mocks are called anonymously by external clients, so we read with the service role.
+    // Reads need the service role: RLS hides endpoints/rules/responses/api_keys from anon callers.
     const supabase = createAdminClient()
 
     // URLs are /api/mock/<team_id>/<path>. Legacy /api/mock/<path> still works while the path is unambiguous.
@@ -174,7 +176,10 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
     const logHeaders: Record<string, string> = {}
     req.headers.forEach((v, k) => { logHeaders[k] = REDACTED_HEADERS.has(k) ? '[redacted]' : v })
 
-    const { error: logError } = await supabase.from('request_logs').insert({
+    // Logs are written with the anon key: RLS allows anon inserts for active endpoints only.
+    // Anon can't SELECT request_logs, so no .select() here; a failed insert must not break the mock.
+    const anon = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } })
+    const { error: logError } = await anon.from('request_logs').insert({
         endpoint_id: endpoint.id,
         method,
         status_code: responseStatus,
