@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Slider } from '@/components/ui/slider'
+import { Switch } from '@/components/ui/switch'
 import {
     Select,
     SelectContent,
@@ -164,17 +165,30 @@ export default function EndpointDetailsPage({ params }: { params: Promise<{ id: 
         setIsSaving(false)
     }
 
+    const toggleRequireApiKey = async (required: boolean) => {
+        const { error } = await supabase.from('endpoints').update({ require_api_key: required }).eq('id', id)
+        if (error) {
+            toast.error("Failed to update endpoint: " + error.message)
+            return
+        }
+        setEndpoint({ ...endpoint, require_api_key: required })
+        toast.success(required ? "API key now required" : "Endpoint is now public")
+    }
+
     // Test Logic
     const handleTest = async () => {
         if (!endpoint) return
         const mockUrl = `${window.location.origin}/api/mock/${endpoint.team_id}${endpoint.path}`
-        const { data: keys } = await supabase
-            .from('api_keys')
-            .select('key')
-            .eq('team_id', endpoint.team_id)
-            .eq('is_active', true)
-            .limit(1)
-        const apiKey = keys?.[0]?.key
+        let apiKey: string | undefined
+        if (endpoint.require_api_key) {
+            const { data: keys } = await supabase
+                .from('api_keys')
+                .select('key')
+                .eq('team_id', endpoint.team_id)
+                .eq('is_active', true)
+                .limit(1)
+            apiKey = keys?.[0]?.key
+        }
         // A new tab can't send the x-api-key header, so only open GETs directly when no key is required.
         if (endpoint.method === 'GET' && !apiKey) {
             window.open(mockUrl, '_blank')
@@ -289,6 +303,21 @@ export default function EndpointDetailsPage({ params }: { params: Promise<{ id: 
                                     <span>0ms</span>
                                     <span>2s</span>
                                 </div>
+                            </div>
+
+                            {/* Access */}
+                            <div className="flex items-center justify-between gap-4">
+                                <div>
+                                    <Label htmlFor="require-api-key" className="text-xs text-muted-foreground uppercase tracking-wider">Require API Key</Label>
+                                    <p className="text-[10px] text-muted-foreground mt-1">
+                                        {endpoint.require_api_key ? 'Callers must send a team key in the x-api-key header.' : 'Public: anyone with the URL can call it.'}
+                                    </p>
+                                </div>
+                                <Switch
+                                    id="require-api-key"
+                                    checked={!!endpoint.require_api_key}
+                                    onCheckedChange={toggleRequireApiKey}
+                                />
                             </div>
                         </CardContent>
                     </Card>

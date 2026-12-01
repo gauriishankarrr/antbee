@@ -90,7 +90,7 @@ Steps, in order:
    - 0 matches → **404** `{ error, path, method }`
    - 2+ matches (legacy URL, several teams) → **409** asking for the team-scoped URL
 4. **Paused** (`is_active = false`) → **503**.
-5. **API key:** if the team has any active key in `api_keys`, the request must send a matching `x-api-key` header, otherwise **401**.
+5. **API key:** only if the endpoint has `require_api_key = true` (the "Require API Key" switch on the endpoint page). Then the request must send one of the team's active keys in `x-api-key`, otherwise **401**. Endpoints are public by default.
 6. **Load** rules (by `priority` ascending) and responses (oldest first). No responses → **200** `{ message: "No response configured" }`.
 7. **Default response** = oldest `endpoint_responses` row.
 8. **Rules**, first match wins:
@@ -106,7 +106,7 @@ Steps, in order:
 
 **No CORS:** the route sends no `Access-Control-Allow-*` headers and preflight `OPTIONS` gets none either. Browser calls from another origin fail unless you add those headers to the endpoint's response headers. Even then, preflighted requests (custom headers like `x-api-key`, or JSON POSTs) are blocked.
 
-**Test button** (endpoint page): uses the team-scoped URL. GET with no API key opens a new tab; otherwise it `fetch`es with `x-api-key` and shows the result in a toast.
+**Test button** (endpoint page): uses the team-scoped URL. A public GET opens a new tab; otherwise it `fetch`es (sending `x-api-key` if the endpoint requires it) and shows the result in a toast.
 
 ## 5. Hosted files
 
@@ -131,7 +131,7 @@ Server page, service role lookup. Not found → 404 page; expired → "Link Expi
 | Code | Where | Meaning |
 |---|---|---|
 | 307 → `/login` | middleware | Signed out on a protected path |
-| 401 | `/api/mock` | Team has API keys, header missing/wrong |
+| 401 | `/api/mock` | Endpoint requires an API key, header missing/wrong |
 | 404 | `/api/mock`, `/api/content`, `/view` | No such endpoint (incl. any `HEAD`) / file / storage object |
 | 405 | `/api/mock` | Methods other than GET/POST/PUT/DELETE/PATCH/HEAD/OPTIONS |
 | 409 | `/api/mock` | Legacy URL matches several teams |

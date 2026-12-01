@@ -33,7 +33,7 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
     // 1. Find Endpoint
     let query = supabase
         .from('endpoints')
-        .select('id, team_id, is_active, method')
+        .select('id, team_id, is_active, method, require_api_key')
         .eq('path', mockPath)
         .eq('method', method)
     if (teamId) query = query.eq('team_id', teamId)
@@ -53,14 +53,16 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
         return NextResponse.json({ error: "Endpoint is paused" }, { status: 503 })
     }
 
-    // 2. API key: once a team has an active key, its mocks require it.
-    const { data: keys } = await supabase
-        .from('api_keys')
-        .select('key')
-        .eq('team_id', endpoint.team_id)
-        .eq('is_active', true)
-    if (keys && keys.length > 0 && !keys.some(k => k.key === req.headers.get('x-api-key'))) {
-        return NextResponse.json({ error: "Missing or invalid x-api-key header" }, { status: 401 })
+    // 2. API key: only endpoints marked require_api_key need one of the team's active keys.
+    if (endpoint.require_api_key) {
+        const { data: keys } = await supabase
+            .from('api_keys')
+            .select('key')
+            .eq('team_id', endpoint.team_id)
+            .eq('is_active', true)
+        if (!keys?.some(k => k.key === req.headers.get('x-api-key'))) {
+            return NextResponse.json({ error: "Missing or invalid x-api-key header" }, { status: 401 })
+        }
     }
 
     // 3. Fetch Rules & Responses

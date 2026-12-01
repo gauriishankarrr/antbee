@@ -241,7 +241,7 @@ export default function SettingsPage() {
                                         </div>
                                     ))
                                 )}
-                                <p className="text-xs text-muted-foreground">Once your team has a key, every mock request must send it in the <code>x-api-key</code> header.</p>
+                                <p className="text-xs text-muted-foreground">Endpoints with <strong>Require API Key</strong> turned on must send one of these keys in the <code>x-api-key</code> header. Other endpoints stay public.</p>
                             </div>
                         </CardContent>
                     </Card>
