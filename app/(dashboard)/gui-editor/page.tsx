@@ -33,7 +33,6 @@ export default function GuiEditorPage() {
     const [isValid, setIsValid] = useState(true)
     const [errorMessage, setErrorMessage] = useState<string | null>(null)
     const [isImportOpen, setIsImportOpen] = useState(false)
-    const [diffMode, setDiffMode] = useState(false) // Patch mode
 
     const [targetEndpoint, setTargetEndpoint] = useState<any>(null)
     const [syncToEndpoint, setSyncToEndpoint] = useState(false)
@@ -85,6 +84,7 @@ export default function GuiEditorPage() {
                     .from('endpoint_responses')
                     .select('id')
                     .eq('endpoint_id', targetEndpoint.id)
+                    .order('created_at', { ascending: true })
                     .limit(1)
 
                 if (existingResponses && existingResponses.length > 0) {
@@ -187,12 +187,6 @@ export default function GuiEditorPage() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                    {/* Patch Mode Toggle (Visual Only for now) */}
-                    <div className="flex items-center gap-2 mr-2 opacity-0 md:opacity-100 transition-opacity">
-                        <Label htmlFor="patch-mode" className="text-xs text-muted-foreground font-medium cursor-pointer">Patch Mode</Label>
-                        <Switch id="patch-mode" checked={diffMode} onCheckedChange={setDiffMode} className="scale-75" />
-                    </div>
-
                     {/* Sync Toggle */}
                     {targetEndpoint && (
                         <div className="flex items-center gap-2 mr-2 bg-primary/10 px-3 py-1 rounded-full border border-primary/20 animate-in fade-in slide-in-from-top-1">
@@ -243,7 +237,6 @@ export default function GuiEditorPage() {
                             <VisualJsonEditor
                                 data={parsedData}
                                 onChange={handleGuiChange}
-                                isPatchMode={diffMode}
                             />
                         ) : (
                             <div className="absolute inset-0 flex flex-col items-center justify-center p-8 text-center animate-in fade-in zoom-in-95 duration-200">

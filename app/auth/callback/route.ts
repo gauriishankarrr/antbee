@@ -5,7 +5,9 @@ export async function GET(request: Request) {
     const { searchParams, origin } = new URL(request.url)
     const code = searchParams.get('code')
     // if "next" is in param, use it as the redirect URL
-    const next = searchParams.get('next') ?? '/dashboard'
+    // Only allow same-site relative paths ("//x" or "@x" would redirect off-site).
+    const nextParam = searchParams.get('next') ?? ''
+    const next = /^\/(?![\/\\])/.test(nextParam) ? nextParam : '/dashboard'
 
     if (code) {
         const supabase = await createClient()

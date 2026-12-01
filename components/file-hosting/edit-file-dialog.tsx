@@ -50,17 +50,14 @@ export function EditFileDialog({ file, open, onOpenChange, onSuccess }: EditFile
 
         try {
             setLoading(true)
-            const updates: any = {
-                mime_type: mimeType,
-                expiry_type: expiryType,
-            }
+            const updates: any = { mime_type: mimeType }
 
-            // Only update expiry date if type changed or it's needed
-            // Actually, if we change type, we should recalculate date from NOW?
-            // Or from original creation? User probably expects from NOW if they extended it.
-            // Let's assume from NOW for simplicity and utility.
-            const newExpiryDate = calculateExpiryDate(expiryType)
-            updates.expires_at = newExpiryDate ? newExpiryDate.toISOString() : null
+            // Only restart the expiry clock (from now) when the expiry option actually changed.
+            if (expiryType !== file.expiry_type) {
+                const newExpiryDate = calculateExpiryDate(expiryType)
+                updates.expiry_type = expiryType
+                updates.expires_at = newExpiryDate ? newExpiryDate.toISOString() : null
+            }
 
             const { error } = await supabase
                 .from('hosted_files')

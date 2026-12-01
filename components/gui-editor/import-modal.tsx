@@ -52,7 +52,7 @@ export function ImportEndpointModal({ open, onOpenChange, onImport }: ImportEndp
                 .from('endpoint_responses')
                 .select('body')
                 .eq('endpoint_id', selectedEndpoint.id)
-                .order('created_at', { ascending: false })
+                .order('created_at', { ascending: true })
                 .limit(1)
 
             if (responses && responses.length > 0 && responses[0].body) {

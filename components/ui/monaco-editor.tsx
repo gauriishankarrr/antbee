@@ -13,7 +13,7 @@ interface MonacoEditorProps {
 }
 
 export function MonacoEditor({ value, onChange, language = "json", readOnly = false, className }: MonacoEditorProps) {
-    const { theme } = useTheme()
+    const { resolvedTheme } = useTheme()
 
     const handleEditorDidMount: OnMount = (editor, monaco) => {
         // Optional: formatting on load or other configs
@@ -24,10 +24,10 @@ export function MonacoEditor({ value, onChange, language = "json", readOnly = fa
         <div className={`h-full w-full ${className}`}>
             <Editor
                 height="100%"
-                defaultLanguage={language}
+                language={language}
                 value={value}
                 onChange={onChange}
-                theme={theme === "light" ? "light" : "vs-dark"}
+                theme={resolvedTheme === "light" ? "light" : "vs-dark"}
                 options={{
                     readOnly,
                     minimap: { enabled: true },

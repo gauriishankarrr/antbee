@@ -25,6 +25,7 @@ import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 
 type Endpoint = {
     id: string
+    team_id: string
     name: string
     method: string
     path: string
@@ -318,7 +319,7 @@ export default function EndpointsPage() {
                                                         size="icon"
                                                         className="h-8 w-8 hover:bg-white/10 hover:text-white"
                                                         onClick={() => {
-                                                            navigator.clipboard.writeText(`${window.location.origin}/api/mock${endpoint.path}`);
+                                                            navigator.clipboard.writeText(`${window.location.origin}/api/mock/${endpoint.team_id}${endpoint.path}`);
                                                             toast.success("Copied URL to clipboard")
                                                         }}
                                                         title="Copy URL"

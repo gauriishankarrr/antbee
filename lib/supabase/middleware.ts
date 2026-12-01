@@ -7,8 +7,8 @@ export async function updateSession(request: NextRequest) {
     })
 
     const supabase = createServerClient(
-        'https://buunbfdtelddsngbcuyx.supabase.co',
-        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ1dW5iZmR0ZWxkZHNuZ2JjdXl4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjgyMjI0MTksImV4cCI6MjA4Mzc5ODQxOX0.5x4oNKezd6z9jl1EX5jj8wk3_pZ1cAY7alxnXvm8uGE',
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
         {
             cookies: {
                 getAll() {
@@ -43,7 +43,7 @@ export async function updateSession(request: NextRequest) {
         !request.nextUrl.pathname.startsWith('/auth') &&
         !request.nextUrl.pathname.startsWith('/signup') &&
         !request.nextUrl.pathname.startsWith('/forgot-password') &&
-        !request.nextUrl.pathname.startsWith('/forgot-password') &&
+        !request.nextUrl.pathname.startsWith('/api/health') &&
         !request.nextUrl.pathname.startsWith('/api/mock') &&
         !request.nextUrl.pathname.startsWith('/view') &&
         !request.nextUrl.pathname.startsWith('/api/content')

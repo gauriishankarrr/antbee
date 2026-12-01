@@ -87,6 +87,7 @@ export default function EndpointDetailsPage({ params }: { params: Promise<{ id: 
                 .from('endpoint_responses')
                 .select('*')
                 .eq('endpoint_id', id)
+                .order('created_at', { ascending: true })
                 .limit(1)
 
             if (responses && responses.length > 0) {
@@ -166,12 +167,23 @@ export default function EndpointDetailsPage({ params }: { params: Promise<{ id: 
     // Test Logic
     const handleTest = async () => {
         if (!endpoint) return
-        const mockUrl = `${window.location.origin}/api/mock${endpoint.path}`
-        if (endpoint.method === 'GET') {
+        const mockUrl = `${window.location.origin}/api/mock/${endpoint.team_id}${endpoint.path}`
+        const { data: keys } = await supabase
+            .from('api_keys')
+            .select('key')
+            .eq('team_id', endpoint.team_id)
+            .eq('is_active', true)
+            .limit(1)
+        const apiKey = keys?.[0]?.key
+        // A new tab can't send the x-api-key header, so only open GETs directly when no key is required.
+        if (endpoint.method === 'GET' && !apiKey) {
             window.open(mockUrl, '_blank')
         } else {
             try {
-                const res = await fetch(mockUrl, { method: endpoint.method })
+                const res = await fetch(mockUrl, {
+                    method: endpoint.method,
+                    headers: apiKey ? { 'x-api-key': apiKey } : undefined,
+                })
                 const text = await res.text()
                 toast.success(`Status: ${res.status}`, { description: `Body: ${text.substring(0, 100)}${text.length > 100 ? '...' : ''}` })
             } catch (e: any) {

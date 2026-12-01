@@ -29,19 +29,9 @@ export function RequestLogs({ endpointId, endpointPath }: { endpointId: string, 
     const activeDetailTab = (tab: string) => setDetailTab(tab)
     const supabase = createClient()
 
-    // Key for localStorage
-    const STORAGE_KEY = `request_logs_${endpointId}`
-
     useEffect(() => {
-        // Load cached logs on mount
-        const cached = localStorage.getItem(STORAGE_KEY)
-        if (cached) {
-            try {
-                const parsed = JSON.parse(cached)
-                setLogs(parsed)
-                setLoading(false)
-            } catch (e) { }
-        }
+        // Clear logs cached by older versions: they can hold request headers and bodies.
+        try { localStorage.removeItem(`request_logs_${endpointId}`) } catch { }
     }, [endpointId])
 
     const fetchLogs = async () => {
@@ -59,7 +49,6 @@ export function RequestLogs({ endpointId, endpointPath }: { endpointId: string, 
             setErrorMsg(null)
             if (data) {
                 setLogs(data)
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
             }
         }
         setLoading(false)

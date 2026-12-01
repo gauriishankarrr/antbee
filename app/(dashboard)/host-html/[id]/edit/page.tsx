@@ -24,6 +24,7 @@ export default function EditHtmlPage({ params }: { params: Promise<{ id: string 
     const [code, setCode] = useState('')
     const [originalPath, setOriginalPath] = useState('')
     const [expiry, setExpiry] = useState<ExpiryType>('never')
+    const [originalExpiry, setOriginalExpiry] = useState<ExpiryType>('never')
     const [loading, setLoading] = useState(true)
     const [saving, setSaving] = useState(false)
 
@@ -42,6 +43,7 @@ export default function EditHtmlPage({ params }: { params: Promise<{ id: string 
                 setName(fileData.name)
                 setOriginalPath(fileData.storage_path)
                 setExpiry(fileData.expiry_type as ExpiryType)
+                setOriginalExpiry(fileData.expiry_type as ExpiryType)
 
                 // 2. Download Content
                 const { data: blob, error: storageError } = await supabase.storage
@@ -94,10 +96,12 @@ export default function EditHtmlPage({ params }: { params: Promise<{ id: string 
                 size: fileToUpload.size,
             }
 
-            // Only update expiry if it changed meaningfully (handled by user selection)
-            const newExpiryDate = calculateExpiryDate(expiry)
-            updates.expiry_type = expiry
-            updates.expires_at = newExpiryDate ? newExpiryDate.toISOString() : null
+            // Only restart the expiry clock (from now) when the expiry option actually changed.
+            if (expiry !== originalExpiry) {
+                const newExpiryDate = calculateExpiryDate(expiry)
+                updates.expiry_type = expiry
+                updates.expires_at = newExpiryDate ? newExpiryDate.toISOString() : null
+            }
 
             const { error: dbError } = await supabase
                 .from('hosted_files')
@@ -106,6 +110,7 @@ export default function EditHtmlPage({ params }: { params: Promise<{ id: string 
 
             if (dbError) throw dbError
 
+            setOriginalExpiry(expiry)
             toast.success('File saved successfully')
             await queryClient.invalidateQueries({ queryKey: ['hosted_html'] })
 

@@ -26,6 +26,8 @@ const PRIMARY_COLORS = [
     { name: 'Violet', class: 'violet', light: '#7c3aed', dark: '#8b5cf6' },
 ]
 
+const newKey = () => `pk_${crypto.randomUUID().replace(/-/g, '')}`
+
 export default function SettingsPage() {
     const supabase = createClient()
     const { setTheme, theme } = useTheme()
@@ -112,13 +114,18 @@ export default function SettingsPage() {
 
     const createApiKey = async () => {
         if (!currentTeam) return
-        const key = `pk_${Math.random().toString(36).substr(2, 9)}_${Date.now()}`
-        const { data, error } = await supabase.from('api_keys').insert({
+        const key = newKey()
+        const { data } = await supabase.from('api_keys').insert({
             team_id: currentTeam.id,
             key: key
         }).select().single()
 
         if (data) setApiKeys([...apiKeys, data])
+    }
+
+    const rotateApiKey = async (id: string) => {
+        const { data } = await supabase.from('api_keys').update({ key: newKey() }).eq('id', id).select().single()
+        if (data) setApiKeys(apiKeys.map(k => k.id === id ? data : k))
     }
 
     const copyToClipboard = (text: string) => {
@@ -229,12 +236,12 @@ export default function SettingsPage() {
                                                     <span>{k.key}</span>
                                                     <Button variant="ghost" size="icon" className="h-4 w-4" onClick={() => copyToClipboard(k.key)}><Copy className="h-3 w-3" /></Button>
                                                 </div>
-                                                <Button variant="ghost" size="icon" className="text-destructive"><RefreshCw className="h-3 w-3" /></Button>
+                                                <Button variant="ghost" size="icon" className="text-destructive" title="Rotate key" onClick={() => rotateApiKey(k.id)}><RefreshCw className="h-3 w-3" /></Button>
                                             </div>
                                         </div>
                                     ))
                                 )}
-                                <p className="text-xs text-muted-foreground">Use these keys to authenticate requests if your endpoints are protected.</p>
+                                <p className="text-xs text-muted-foreground">Once your team has a key, every mock request must send it in the <code>x-api-key</code> header.</p>
                             </div>
                         </CardContent>
                     </Card>

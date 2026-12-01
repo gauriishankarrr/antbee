@@ -35,6 +35,8 @@ export type ValidationReport = {
     trace: TraceStep[]
 }
 
+const INTEGER_TYPES = ['Int', 'Long', 'Int32', 'Int64', 'Short', 'Byte']
+
 export class SchemaValidator {
 
     static parseSchemas(code: string, lang: 'swift' | 'kotlin'): { schemas: Record<string, FieldSchema[]>, root: string | null } {
@@ -145,7 +147,7 @@ export class SchemaValidator {
         if (t.startsWith('[') && t.includes(':')) return 'object'
         if (t.startsWith('[') || t.startsWith('Array<') || t.startsWith('List<')) return 'array'
         if (t === 'String') return 'string'
-        if (['Int', 'Double', 'Float', 'Long', 'CGFloat', 'number'].includes(t)) return 'number'
+        if ([...INTEGER_TYPES, 'Double', 'Float', 'CGFloat', 'number'].includes(t)) return 'number'
         if (['Bool', 'Boolean'].includes(t)) return 'boolean'
         return 'object'
     }
@@ -277,15 +279,23 @@ export class SchemaValidator {
                 }
                 else if (field.type !== 'any' && field.type !== 'object') {
                     const actualType = typeof value
+                    const baseType = field.rawType.replace('?', '').trim()
                     if (actualType !== field.type) {
-                        // Loose Check for Numbers (Int vs Float)
-                        if (field.type === 'number' && actualType === 'number') {
-                            typeMatch = true
-                        } else {
-                            const msg = `Type mismatch: Expected ${field.rawType}, got ${actualType}`
-                            report.errors.push(`${msg} at ${currentPath}`)
+                        const msg = `Type mismatch: Expected ${field.rawType}, got ${actualType}`
+                        report.errors.push(`${msg} at ${currentPath}`)
+                        analysis.status = 'type_mismatch'
+                        log('Type Mismatch', currentPath, msg, 'error')
+                    } else if (INTEGER_TYPES.includes(baseType) && !Number.isInteger(value)) {
+                        // Strict: decoding 1.5 into Int fails. Lenient: accept and flag it.
+                        const msg = `Expected ${field.rawType}, got non-integer ${value}`
+                        if (strict) {
+                            report.errors.push(`Type mismatch: ${msg} at ${currentPath}`)
                             analysis.status = 'type_mismatch'
                             log('Type Mismatch', currentPath, msg, 'error')
+                        } else {
+                            analysis.status = 'numeric_coercion'
+                            log('Numeric Coercion', currentPath, msg, 'warning')
+                            typeMatch = true
                         }
                     } else {
                         typeMatch = true

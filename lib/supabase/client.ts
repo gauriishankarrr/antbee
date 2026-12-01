@@ -13,8 +13,5 @@ export function createClient() {
         return mockClient
     }
 
-    // Debug credential usage (remove in production)
-    console.log("[Supabase] Connecting to:", url)
-
     return createBrowserClient(url, key)
 }

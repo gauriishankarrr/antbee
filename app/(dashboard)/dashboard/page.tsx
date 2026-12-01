@@ -136,7 +136,7 @@ export default function DashboardPage() {
                     <CardContent>
                         <div className="text-2xl font-bold">{stats.totalRequests}</div>
                         <p className="text-xs text-muted-foreground">
-                            Last 30 days
+                            All time
                         </p>
                     </CardContent>
                 </Card>
@@ -160,7 +160,7 @@ export default function DashboardPage() {
                     <CardContent>
                         <div className="text-2xl font-bold">{stats.errorRate}%</div>
                         <p className="text-xs text-muted-foreground">
-                            Last 24 hours
+                            Last 1,000 requests
                         </p>
                     </CardContent>
                 </Card>
@@ -172,7 +172,7 @@ export default function DashboardPage() {
                     <CardContent>
                         <div className="text-2xl font-bold">{stats.avgLatency}ms</div>
                         <p className="text-xs text-muted-foreground">
-                            Last 24 hours
+                            Last 1,000 requests
                         </p>
                     </CardContent>
                 </Card>

@@ -29,6 +29,7 @@ export function SchemaValidation({ jsonBody, code, onCodeChange, language, onLan
     const [jsonString, setJsonString] = useState("")
     const [strictMode, setStrictMode] = useState(true)
     const [report, setReport] = useState<ValidationReport | null>(null)
+    const [durationMs, setDurationMs] = useState(0)
     const [activeTab, setActiveTab] = useState("diagnostics")
 
     // Initialize/Sync JSON
@@ -43,7 +44,9 @@ export function SchemaValidation({ jsonBody, code, onCodeChange, language, onLan
     const handleValidate = () => {
         try {
             const parsed = JSON.parse(jsonString)
+            const start = performance.now()
             const result = SchemaValidator.validate(parsed, code, language, strictMode)
+            setDurationMs(performance.now() - start)
             setReport(result)
 
             // Auto-switch to diagnostics if failed
@@ -134,7 +137,7 @@ export function SchemaValidation({ jsonBody, code, onCodeChange, language, onLan
                     {report && (
                         <div className="flex items-center gap-2">
                             <span className="text-xs text-muted-foreground font-mono">
-                                Execution: 12ms
+                                Execution: {durationMs.toFixed(1)}ms
                             </span>
                             <Badge variant={report.isValid ? "default" : "destructive"} className="ml-2">
                                 {report.isValid ? "PASSED" : "FAILED"}

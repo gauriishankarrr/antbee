@@ -57,30 +57,16 @@ const deleteIn = (obj: any, path: (string | number)[]): any => {
     return copy
 }
 
-const renameKeyIn = (obj: any, path: (string | number)[], oldKey: string, newKey: string): any => {
-    // Navigate to parent
-    if (path.length === 0) return obj // Cannot rename root
-
-    // We need to modify the parent of the target key
-    // Actually, "path" usually points to the item. 
-    // If we want to rename key at `path`, `path`'s last element is `oldKey`.
-
+// Rename the last key of `path` in place, keeping its position among siblings.
+const renameKeyIn = (obj: any, path: (string | number)[], newKey: string): any => {
     const parentPath = path.slice(0, -1)
-    const currentKey = path[path.length - 1]
-
-    // Get parent
+    const oldKey = path[path.length - 1]
     let parent = obj
     for (const p of parentPath) parent = parent[p]
-
-    if (Array.isArray(parent)) return obj // Cannot rename array indices
-
-    // Create new parent object with ordered keys to maintain specific position if possible, 
-    // or just standard generic object key replacement
-    const newParent = { ...parent }
-    const value = newParent[currentKey]
-    delete newParent[currentKey]
-    newParent[newKey] = value
-
+    if (Array.isArray(parent)) return obj
+    const newParent = Object.fromEntries(
+        Object.entries(parent).map(([k, v]) => [k === oldKey ? newKey : k, v])
+    )
     return setIn(obj, parentPath, newParent)
 }
 
@@ -89,10 +75,9 @@ const renameKeyIn = (obj: any, path: (string | number)[], oldKey: string, newKey
 interface VisualJsonEditorProps {
     data: any
     onChange: (newData: any) => void
-    isPatchMode?: boolean
 }
 
-export function VisualJsonEditor({ data, onChange, isPatchMode }: VisualJsonEditorProps) {
+export function VisualJsonEditor({ data, onChange }: VisualJsonEditorProps) {
 
     const handleUpdate = (path: (string | number)[], value: any) => {
         onChange(setIn(data, path, value))
@@ -105,7 +90,13 @@ export function VisualJsonEditor({ data, onChange, isPatchMode }: VisualJsonEdit
     const handleRename = (path: (string | number)[], newKey: string) => {
         const oldKey = path[path.length - 1] as string
         if (oldKey === newKey) return
-        onChange(renameKeyIn(data, path, oldKey, newKey))
+        let parent = data
+        for (const p of path.slice(0, -1)) parent = parent[p]
+        if (Object.hasOwn(parent, newKey)) {
+            toast.error(`Key "${newKey}" already exists`, { id: 'duplicate-key' })
+            return
+        }
+        onChange(renameKeyIn(data, path, newKey))
     }
 
     const handleAddChild = (path: (string | number)[], type: 'string' | 'number' | 'boolean' | 'object' | 'array') => {
@@ -291,7 +282,7 @@ function Node({ name, value, path, isRoot, onUpdate, onDelete, onRename, onAdd }
                 <div className="pl-6 border-l border-white/5 ml-2.5">
                     {Object.entries(value).map(([key, val], index) => (
                         <Node
-                            key={`${key}-${index}`} // Composite key to avoid issues when renaming
+                            key={index} // Stable across renames (renameKeyIn keeps order), so the input keeps focus
                             name={Array.isArray(value) ? Number(key) : key}
                             value={val}
                             path={[...path, Array.isArray(value) ? Number(key) : key]}
