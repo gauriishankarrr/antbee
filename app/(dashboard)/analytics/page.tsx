@@ -9,19 +9,36 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
 
+// ponytail: time ranges are capped at MAX_ROWS and aggregated in the browser; move to a SQL aggregate if traffic outgrows it
+const MAX_ROWS = 1000
+const RANGES: { value: string, label: string, hours?: number, count?: number }[] = [
+    { value: '1h', label: 'Last hour', hours: 1 },
+    { value: '3h', label: 'Last 3 hours', hours: 3 },
+    { value: '10', label: 'Last 10 requests', count: 10 },
+    { value: '20', label: 'Last 20 requests', count: 20 },
+    { value: '50', label: 'Last 50 requests', count: 50 },
+    { value: '100', label: 'Last 100 requests', count: 100 },
+]
+
 export default function AnalyticsPage() {
     const [filterMethod, setFilterMethod] = useState('ALL')
+    const [rangeValue, setRangeValue] = useState('100')
+    const range = RANGES.find(r => r.value === rangeValue)!
 
     const supabase = createClient()
 
     const { data, isLoading: loading } = useQuery({
-        queryKey: ['analytics', filterMethod],
+        queryKey: ['analytics', filterMethod, rangeValue],
         queryFn: async () => {
             let query = supabase
                 .from('request_logs')
                 .select('id, status_code, duration_ms, created_at, method, body, query_params')
                 .order('created_at', { ascending: false })
-                .limit(1000)
+                .limit(range.count ?? MAX_ROWS)
+
+            if (range.hours) {
+                query = query.gte('created_at', new Date(Date.now() - range.hours * 3_600_000).toISOString())
+            }
 
             if (filterMethod !== 'ALL') {
                 query = query.eq('method', filterMethod)
@@ -36,7 +53,7 @@ export default function AnalyticsPage() {
             const totalLatency = safeLogs.reduce((acc, curr) => acc + (Number(curr.duration_ms) || 0), 0)
 
             // Chart Data
-            const chart = safeLogs.slice(0, 50).reverse().map((l) => ({
+            const chart = [...safeLogs].reverse().map((l) => ({
                 time: new Date(l.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
                 requests: Number(l.duration_ms) || 0
             }))
@@ -94,7 +111,14 @@ export default function AnalyticsPage() {
                     <p className="text-muted-foreground mt-1">Real-time API monitoring and health metrics.</p>
                 </div>
                 <div className="flex items-center gap-2">
-                    <Button variant="outline">Last 24 Hours</Button>
+                    <select
+                        aria-label="Time range"
+                        className="bg-card border border-border rounded-md h-9 text-sm px-3 focus:outline-none focus:ring-1 focus:ring-primary"
+                        value={rangeValue}
+                        onChange={(e) => setRangeValue(e.target.value)}
+                    >
+                        {RANGES.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
+                    </select>
                     <Button variant="default" onClick={exportCSV} disabled={recentLogs.length === 0}>
                         <Download className="mr-2 h-4 w-4" /> Export CSV
                     </Button>
@@ -168,7 +192,7 @@ export default function AnalyticsPage() {
 
             <Card className="glass-card">
                 <CardHeader>
-                    <CardTitle>Request Latency Trend (Last 50)</CardTitle>
+                    <CardTitle>Request Latency Trend ({range.label})</CardTitle>
                 </CardHeader>
                 <CardContent className="pl-2">
                     <VolumeChart data={chartData} />
