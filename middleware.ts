@@ -12,8 +12,9 @@ export const config = {
          * - _next/static (static files)
          * - _next/image (image optimization files)
          * - favicon.ico (favicon file)
-         * Feel free to modify this pattern to include more paths.
+         * - api/mock, api/content, api/health: public routes that never use the session,
+         *   so skip the Supabase auth round trip on every call
          */
-        '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+        '/((?!_next/static|_next/image|favicon.ico|api/mock|api/content|api/health|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
     ],
 }

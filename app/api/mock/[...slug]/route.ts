@@ -53,30 +53,19 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
         return NextResponse.json({ error: "Endpoint is paused" }, { status: 503 })
     }
 
-    // 2. API key: only endpoints marked require_api_key need one of the team's active keys.
-    if (endpoint.require_api_key) {
-        const { data: keys } = await supabase
-            .from('api_keys')
-            .select('key')
-            .eq('team_id', endpoint.team_id)
-            .eq('is_active', true)
-        if (!keys?.some(k => k.key === req.headers.get('x-api-key'))) {
-            return NextResponse.json({ error: "Missing or invalid x-api-key header" }, { status: 401 })
-        }
+    // 2-3. API keys (only if required), rules and responses are independent: fetch in parallel.
+    const [{ data: keys }, { data: rules }, { data: responses }] = await Promise.all([
+        endpoint.require_api_key
+            ? supabase.from('api_keys').select('key').eq('team_id', endpoint.team_id).eq('is_active', true)
+            : Promise.resolve({ data: null }),
+        supabase.from('response_rules').select('*').eq('endpoint_id', endpoint.id).order('priority', { ascending: true }),
+        supabase.from('endpoint_responses').select('*').eq('endpoint_id', endpoint.id).order('created_at', { ascending: true }),
+    ])
+
+    // API key: only endpoints marked require_api_key need one of the team's active keys.
+    if (endpoint.require_api_key && !keys?.some(k => k.key === req.headers.get('x-api-key'))) {
+        return NextResponse.json({ error: "Missing or invalid x-api-key header" }, { status: 401 })
     }
-
-    // 3. Fetch Rules & Responses
-    const { data: rules } = await supabase
-        .from('response_rules')
-        .select('*')
-        .eq('endpoint_id', endpoint.id)
-        .order('priority', { ascending: true })
-
-    const { data: responses } = await supabase
-        .from('endpoint_responses')
-        .select('*')
-        .eq('endpoint_id', endpoint.id)
-        .order('created_at', { ascending: true })
 
     if (!responses || responses.length === 0) {
         return NextResponse.json({ message: "No response configured" }, { status: 200 })
