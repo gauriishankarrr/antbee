@@ -38,6 +38,7 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
         .eq('method', method)
     if (teamId) query = query.eq('team_id', teamId)
     const { data: matches } = await query.limit(2)
+    const lookupDone = performance.now()
 
     if (!matches || matches.length === 0) {
         return NextResponse.json({ error: "Endpoint not found", path: mockPath, method }, { status: 404 })
@@ -61,6 +62,8 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
         supabase.from('response_rules').select('*').eq('endpoint_id', endpoint.id).order('priority', { ascending: true }),
         supabase.from('endpoint_responses').select('*').eq('endpoint_id', endpoint.id).order('created_at', { ascending: true }),
     ])
+    const dataDone = performance.now()
+    let bodyMs = 0 // time spent waiting for the caller to upload the request body
 
     // API key: only endpoints marked require_api_key need one of the team's active keys.
     if (endpoint.require_api_key && !keys?.some(k => k.key === req.headers.get('x-api-key'))) {
@@ -79,7 +82,9 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
         let requestBodyJson: any = null
         if (rules.some((r: any) => r.condition.type === 'body')) {
             try {
+                const t = performance.now()
                 requestBodyJson = await req.clone().json()
+                bodyMs += performance.now() - t
             } catch {
                 // Non-JSON body: body rules see no value
             }
@@ -158,11 +163,25 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
     // 6. Log
     let logBody = null
     try {
+        const t = performance.now()
         const text = await req.clone().text()
+        bodyMs += performance.now() - t
         if (text) {
             try { logBody = JSON.parse(text) } catch { logBody = { raw: text.slice(0, 1000) } }
         }
     } catch { /* ignore body read errors */ }
+
+    // Per-step timing, visible in browser dev tools (Timing tab) or `curl -i`.
+    const totalMs = performance.now() - startTime
+    const ms = (n: number) => n.toFixed(1)
+    responseHeaders['Server-Timing'] = [
+        `lookup;dur=${ms(lookupDone - startTime)};desc="endpoint lookup"`,
+        `data;dur=${ms(dataDone - lookupDone)};desc="rules, responses, keys"`,
+        `body;dur=${ms(bodyMs)};desc="request body upload"`,
+        `delay;dur=${selectedResponse.delay_ms || 0};desc="configured delay"`,
+        `total;dur=${ms(totalMs)}`,
+        `region;desc="${process.env.VERCEL_REGION ?? 'local'}"`,
+    ].join(', ')
 
     const logHeaders: Record<string, string> = {}
     req.headers.forEach((v, k) => { logHeaders[k] = REDACTED_HEADERS.has(k) ? '[redacted]' : v })
@@ -174,7 +193,7 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
         endpoint_id: endpoint.id,
         method,
         status_code: responseStatus,
-        duration_ms: Math.max(1, Math.round(performance.now() - startTime)),
+        duration_ms: Math.max(1, Math.round(totalMs)),
         headers: logHeaders,
         body: logBody,
         query_params: Object.fromEntries(req.nextUrl.searchParams),

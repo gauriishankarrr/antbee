@@ -1,10 +1,12 @@
 'use client'
 
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 import { createClient } from '@/lib/supabase/client'
 import { Badge } from '@/components/ui/badge'
-import { Search, RotateCw, Hash, FileJson, Activity, Clock } from 'lucide-react'
+import { Search, RotateCw, Hash, FileJson, Activity, Clock, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatDistanceToNow } from 'date-fns'
 import { Button } from '@/components/ui/button'
@@ -24,7 +26,31 @@ type RequestLog = {
 
 export function RequestInspector() {
     const [selectedLog, setSelectedLog] = useState<RequestLog | null>(null)
+    const [confirmClear, setConfirmClear] = useState(false)
     const supabase = createClient()
+    const queryClient = useQueryClient()
+
+    const clearLogs = async () => {
+        // RLS limits the delete to logs of the user's own teams' endpoints.
+        // PostgREST refuses an unfiltered delete, so filter on a condition every row matches.
+        const { error, count } = await supabase
+            .from('request_logs')
+            .delete({ count: 'exact' })
+            .not('id', 'is', null)
+        setConfirmClear(false)
+        if (error) {
+            toast.error('Failed to clear logs: ' + error.message)
+            return
+        }
+        if (!count && logs.length > 0) {
+            toast.error('No logs were deleted. Check the "Team delete logs" policy on request_logs.')
+            return
+        }
+        setSelectedLog(null)
+        toast.success(`Cleared ${count ?? 0} logs`)
+        queryClient.invalidateQueries({ queryKey: ['request_logs'] })
+        queryClient.invalidateQueries({ queryKey: ['analytics'] })
+    }
 
     const { data: logs = [], error, refetch: fetchLogs, isFetching } = useQuery({
         queryKey: ['request_logs'],
@@ -97,9 +123,14 @@ export function RequestInspector() {
                             <div className={cn("h-2 w-2 rounded-full", isConnected ? "bg-green-500 animate-pulse" : "bg-red-500")} />
                             <span className="text-xs font-medium text-foreground">Live Traffic</span>
                         </div>
-                        <Button variant="ghost" size="icon" className={cn("h-6 w-6 text-muted-foreground hover:text-foreground hover:bg-muted", isFetching && "animate-spin")} onClick={() => fetchLogs()}>
-                            <RotateCw className="h-3 w-3" />
-                        </Button>
+                        <div className="flex items-center gap-1">
+                            <Button variant="ghost" size="icon" className={cn("h-6 w-6 text-muted-foreground hover:text-foreground hover:bg-muted", isFetching && "animate-spin")} onClick={() => fetchLogs()} title="Refresh">
+                                <RotateCw className="h-3 w-3" />
+                            </Button>
+                            <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-destructive hover:bg-destructive/10" onClick={() => setConfirmClear(true)} disabled={logs.length === 0} title="Clear all logs">
+                                <Trash2 className="h-3 w-3" />
+                            </Button>
+                        </div>
                     </div>
                 </div>
 
@@ -209,6 +240,14 @@ export function RequestInspector() {
                     </div>
                 )}
             </div>
+            <DeleteConfirmDialog
+                open={confirmClear}
+                onOpenChange={setConfirmClear}
+                onConfirm={clearLogs}
+                title="Clear all request logs"
+                description="This permanently deletes every request log for your team's endpoints and resets analytics. This cannot be undone."
+                confirmText="Clear logs"
+            />
         </div>
     )
 }
