@@ -1,4 +1,4 @@
-import { createAdminClient } from '@/lib/supabase/admin'
+import { createClient } from '@supabase/supabase-js'
 import { notFound } from 'next/navigation'
 import { ViewClient } from './view-client'
 import { AlertCircle } from 'lucide-react'
@@ -9,14 +9,12 @@ interface PageProps {
 
 export default async function ViewFilePage({ params }: PageProps) {
     const { id } = await params
-    // Public page: owner-only RLS blocks anon reads, so look up with the service role.
-    const supabase = createAdminClient()
-
-    const { data: fileData, error } = await supabase
-        .from('hosted_files')
-        .select('id, name, mime_type, size, expires_at')
-        .eq('id', id)
-        .single()
+    // Anon key + SECURITY DEFINER rpc: returns only public metadata for this id.
+    const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+        auth: { persistSession: false, autoRefreshToken: false },
+    })
+    const { data, error } = await supabase.rpc('get_public_file', { p_id: id })
+    const fileData = data?.[0]
 
     if (error || !fileData) {
         return notFound()

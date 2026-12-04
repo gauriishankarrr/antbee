@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createAdminClient } from '@/lib/supabase/admin'
+import { createClient } from '@supabase/supabase-js'
 
 // Types a browser renders inertly (no script access to our origin). Everything else
 // (HTML, SVG, JS, XML...) is served with a CSP sandbox so it runs in an opaque origin
@@ -12,14 +12,14 @@ export async function GET(
 ) {
     try {
         const { id } = await params
-        // Public link: owner-only RLS blocks anon reads, so look up with the service role.
-        const supabase = createAdminClient()
+        // Anon key only: metadata via SECURITY DEFINER rpc, bytes from the public bucket.
+        const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
+        const supabase = createClient(url, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+            auth: { persistSession: false, autoRefreshToken: false },
+        })
 
-        const { data: fileData, error: dbError } = await supabase
-            .from('hosted_files')
-            .select('storage_path, mime_type, expires_at')
-            .eq('id', id)
-            .single()
+        const { data, error: dbError } = await supabase.rpc('get_public_file_content', { p_id: id })
+        const fileData = data?.[0]
 
         if (dbError || !fileData) {
             return new NextResponse('File not found', { status: 404 })
@@ -29,14 +29,13 @@ export async function GET(
             return new NextResponse('File has expired', { status: 410 })
         }
 
-        const { data: fileBlob, error: storageError } = await supabase.storage
-            .from('hosted_files')
-            .download(fileData.storage_path)
-
-        if (storageError || !fileBlob) {
-            console.error('[API/Content] Storage Error:', storageError)
+        const { data: { publicUrl } } = supabase.storage.from('hosted_files').getPublicUrl(fileData.storage_path)
+        const upstream = await fetch(publicUrl)
+        if (!upstream.ok) {
+            console.error('[API/Content] Storage Error:', upstream.status)
             return new NextResponse('File content not found', { status: 404 })
         }
+        const fileBlob = await upstream.blob()
 
         const { error: viewError } = await supabase.rpc('increment_file_views', { file_id: id })
         if (viewError) console.error('[API/Content] View count error:', viewError)

@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse, after } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import { createAdminClient } from '@/lib/supabase/admin'
 import { SLUG_RE } from '@/lib/mock-url'
 
 type Ctx = { params: Promise<{ slug: string[] }> }
@@ -19,30 +18,25 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
     const { slug } = await paramsPromise
     const method = req.method
 
-    const { NEXT_PUBLIC_SUPABASE_URL: url, NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey, SUPABASE_SERVICE_ROLE_KEY: serviceKey } = process.env
-    if (!url || !anonKey || !serviceKey) {
-        console.error("[Mock] Missing NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY or SUPABASE_SERVICE_ROLE_KEY")
+    const { NEXT_PUBLIC_SUPABASE_URL: url, NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey } = process.env
+    if (!url || !anonKey) {
+        console.error("[Mock] Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY")
         return new NextResponse("Server Configuration Error: Missing Supabase env", { status: 500 })
     }
-    // Reads need the service role: RLS hides endpoints/rules/responses/api_keys from anon callers.
-    const supabase = createAdminClient()
+    // Anon key only: reads go through the SECURITY DEFINER rpc get_mock_endpoint, which returns
+    // endpoint + rules + responses + a key_ok flag (API key values never leave the database).
+    const supabase = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } })
+    const sentKey = req.headers.get('x-api-key')
 
-    // 1. Endpoint + rules + responses + team keys in ONE round trip (PostgREST embeds).
-    //    `!endpoint_id` pins the FK so response_rules is never mistaken for a join table.
-    const find = (path: string, team?: { id: string } | { slug: string }) => {
-        let q = supabase
-            .from('endpoints')
-            .select(`id, team_id, is_active, method, require_api_key,
-                response_rules!endpoint_id(*),
-                endpoint_responses!endpoint_id(*),
-                teams${team && 'slug' in team ? '!inner' : ''}(api_keys(key, is_active))`)
-            .eq('path', path)
-            .eq('method', method)
-            .order('priority', { referencedTable: 'response_rules', ascending: true })
-            .order('created_at', { referencedTable: 'endpoint_responses', ascending: true })
-        if (team && 'id' in team) q = q.eq('team_id', team.id)
-        if (team && 'slug' in team) q = q.eq('teams.slug', team.slug)
-        return q.limit(2)
+    const find = async (path: string, team?: { id: string } | { slug: string }) => {
+        const { data, error } = await supabase.rpc('get_mock_endpoint', {
+            p_path: path,
+            p_method: method,
+            p_team_id: team && 'id' in team ? team.id : null,
+            p_team_slug: team && 'slug' in team ? team.slug : null,
+            p_api_key: sentKey,
+        })
+        return { data: (data ?? []) as any[], error }
     }
 
     // URLs: /api/mock/<team_id>/<path>, /api/mock/<team_slug>/<path>, or legacy /api/mock/<path>
@@ -86,13 +80,10 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
 
     const rules: any[] = endpoint.response_rules ?? []
     const responses: any[] = endpoint.endpoint_responses ?? []
-    const team: any = Array.isArray(endpoint.teams) ? endpoint.teams[0] : endpoint.teams
-    const keys: { key: string; is_active: boolean }[] = team?.api_keys ?? []
     let bodyMs = 0 // time spent waiting for the caller to upload the request body
 
     // API key: only endpoints marked require_api_key need one of the team's active keys.
-    const sentKey = req.headers.get('x-api-key')
-    if (endpoint.require_api_key && !keys.some(k => k.is_active && k.key === sentKey)) {
+    if (!endpoint.key_ok) {
         return NextResponse.json({ error: "Missing or invalid x-api-key header" }, { status: 401 })
     }
 
