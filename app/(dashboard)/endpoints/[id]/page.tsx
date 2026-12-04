@@ -27,6 +27,7 @@ type Endpoint = {
     path: string
     is_active: boolean
     require_api_key: boolean
+    rate_limit_per_min: number | null
 }
 
 type Header = { key: string; value: string }
@@ -359,6 +360,28 @@ export default function EndpointDetailsPage({ params }: { params: Promise<{ id: 
                                 id="require-api-key"
                                 checked={endpoint.require_api_key}
                                 onCheckedChange={v => updateEndpoint({ require_api_key: v }, v ? "API key now required" : "Endpoint is now public")}
+                            />
+                        </div>
+                        <div className="flex items-start justify-between gap-4 pt-2">
+                            <div>
+                                <Label htmlFor="rate-limit" className="text-xs font-medium">Rate limit (requests / minute)</Label>
+                                <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
+                                    Over the limit, callers get 429. Empty = unlimited.
+                                </p>
+                            </div>
+                            <Input
+                                id="rate-limit"
+                                type="number"
+                                min={1}
+                                max={100000}
+                                placeholder="∞"
+                                className="w-24 h-8 text-xs"
+                                defaultValue={endpoint.rate_limit_per_min ?? ''}
+                                onBlur={e => {
+                                    const n = e.target.value === '' ? null : Math.floor(Number(e.target.value))
+                                    if (n !== null && !(n >= 1 && n <= 100000)) return toast.error("Rate limit must be 1–100000, or empty")
+                                    if (n !== endpoint.rate_limit_per_min) updateEndpoint({ rate_limit_per_min: n }, n ? `Limited to ${n}/min` : "Rate limit removed")
+                                }}
                             />
                         </div>
                     </section>

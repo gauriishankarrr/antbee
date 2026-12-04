@@ -13,6 +13,12 @@ export const PATCH = GET
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const REDACTED_HEADERS = new Set(['authorization', 'cookie', 'x-api-key'])
 
+function redactHeaders(req: NextRequest) {
+    const out: Record<string, string> = {}
+    req.headers.forEach((v, k) => { out[k] = REDACTED_HEADERS.has(k) ? '[redacted]' : v })
+    return out
+}
+
 async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: string[] }>) {
     const startTime = performance.now()
     const { slug } = await paramsPromise
@@ -85,6 +91,18 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
     // API key: only endpoints marked require_api_key need one of the team's active keys.
     if (!endpoint.key_ok) {
         return NextResponse.json({ error: "Missing or invalid x-api-key header" }, { status: 401 })
+    }
+
+    if (endpoint.rate_limited) {
+        after(async () => {
+            const anon = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } })
+            await anon.from('request_logs').insert({
+                endpoint_id: endpoint.id, method, status_code: 429,
+                duration_ms: Math.max(1, Math.round(performance.now() - startTime)),
+                headers: redactHeaders(req), body: null, query_params: Object.fromEntries(req.nextUrl.searchParams),
+            })
+        })
+        return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429, headers: { 'Retry-After': '60' } })
     }
 
     if (!responses || responses.length === 0) {
@@ -199,8 +217,7 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
         `region;desc="${process.env.VERCEL_REGION ?? 'local'}"`,
     ].join(', ')
 
-    const logHeaders: Record<string, string> = {}
-    req.headers.forEach((v, k) => { logHeaders[k] = REDACTED_HEADERS.has(k) ? '[redacted]' : v })
+    const logHeaders = redactHeaders(req)
 
     // Logs are written with the anon key: RLS allows anon inserts for active endpoints only.
     // Anon can't SELECT request_logs, so no .select() here; a failed insert must not break the mock.
