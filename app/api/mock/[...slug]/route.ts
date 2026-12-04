@@ -9,6 +9,7 @@ export const POST = GET
 export const PUT = GET
 export const DELETE = GET
 export const PATCH = GET
+export const OPTIONS = GET
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const REDACTED_HEADERS = new Set(['authorization', 'cookie', 'x-api-key'])
@@ -19,7 +20,28 @@ function redactHeaders(req: NextRequest) {
     return out
 }
 
+// CORS in one place: every response (mock, 404, 429, errors) gets these defaults unless a
+// mock rule/response already set that header. Preflights never reach the lookup.
 async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: string[] }>) {
+    const cors: Record<string, string> = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers': req.headers.get('access-control-request-headers') ?? '*',
+        'Access-Control-Max-Age': '86400',
+    }
+    if (req.method === 'OPTIONS') return new NextResponse(null, { status: 204, headers: cors })
+    let res: NextResponse
+    try {
+        res = await mock(req, paramsPromise)
+    } catch (e) {
+        console.error("[Mock] Unhandled:", e)
+        res = NextResponse.json({ error: "Internal error" }, { status: 500 })
+    }
+    for (const [k, v] of Object.entries(cors)) if (!res.headers.has(k)) res.headers.set(k, v)
+    return res
+}
+
+async function mock(req: NextRequest, paramsPromise: Promise<{ slug: string[] }>) {
     const startTime = performance.now()
     const { slug } = await paramsPromise
     const method = req.method
