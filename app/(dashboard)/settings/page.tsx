@@ -10,6 +10,8 @@ import { Copy, RefreshCw, Plus, MoreVertical, Loader2, Moon, Sun, Monitor, Check
 import { Badge } from '@/components/ui/badge'
 import { useTheme } from "next-themes"
 import { cn } from '@/lib/utils'
+import { SLUG_RE } from '@/lib/mock-url'
+import { toast } from 'sonner'
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -37,6 +39,8 @@ export default function SettingsPage() {
     const [apiKeys, setApiKeys] = useState<any[]>([])
     const [members, setMembers] = useState<any[]>([])
     const [primaryColor, setPrimaryColor] = useState('Zinc')
+    const [slugInput, setSlugInput] = useState('')
+    const [savingSlug, setSavingSlug] = useState(false)
 
     useEffect(() => {
         // Load saved color
@@ -96,6 +100,7 @@ export default function SettingsPage() {
                 setTeams(teamsList)
                 const active = teamsList[0]
                 setCurrentTeam(active)
+                setSlugInput(active?.slug ?? '')
 
                 // 2. Get API Keys for active team
                 if (active) {
@@ -126,6 +131,20 @@ export default function SettingsPage() {
     const rotateApiKey = async (id: string) => {
         const { data } = await supabase.from('api_keys').update({ key: newKey() }).eq('id', id).select().single()
         if (data) setApiKeys(apiKeys.map(k => k.id === id ? data : k))
+    }
+
+    const saveSlug = async () => {
+        if (!currentTeam) return
+        setSavingSlug(true)
+        const slug = slugInput || null
+        const { error } = await supabase.from('teams').update({ slug }).eq('id', currentTeam.id).select('id').single()
+        setSavingSlug(false)
+        if (error) {
+            toast.error(error.code === '23505' ? `"${slug}" is already taken` : 'Could not save: ' + error.message)
+            return
+        }
+        setCurrentTeam({ ...currentTeam, slug })
+        toast.success(slug ? `Mock URLs now use /api/mock/${slug}/…` : 'Team URL name removed')
     }
 
     const copyToClipboard = (text: string) => {
@@ -212,6 +231,33 @@ export default function SettingsPage() {
                             <CardDescription>Manage API keys for accessing your mocks programmatically.</CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-4">
+                            <div className="grid gap-2">
+                                <Label htmlFor="team-slug">Team URL name</Label>
+                                <div className="flex items-center gap-2">
+                                    <div className="flex flex-1 items-center rounded-md border bg-background focus-within:ring-2 focus-within:ring-ring">
+                                        <span className="pl-3 font-mono text-sm text-muted-foreground whitespace-nowrap">/api/mock/</span>
+                                        <input
+                                            id="team-slug"
+                                            value={slugInput}
+                                            onChange={e => setSlugInput(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+                                            placeholder="your-team"
+                                            maxLength={32}
+                                            className="h-9 flex-1 min-w-0 bg-transparent pr-3 font-mono text-sm outline-none"
+                                        />
+                                    </div>
+                                    <Button size="sm" onClick={saveSlug} disabled={savingSlug || slugInput === (currentTeam.slug ?? '') || (!!slugInput && !SLUG_RE.test(slugInput))}>
+                                        {savingSlug ? 'Saving…' : 'Save'}
+                                    </Button>
+                                </div>
+                                <p className={cn("text-xs", slugInput && !SLUG_RE.test(slugInput) ? "text-destructive" : "text-muted-foreground")}>
+                                    {slugInput && !SLUG_RE.test(slugInput)
+                                        ? '3–32 characters: lowercase letters, numbers and hyphens, not starting or ending with a hyphen.'
+                                        : currentTeam.slug
+                                            ? <>Mock URLs look like <code className="font-mono">/api/mock/{currentTeam.slug}/your/path</code>. Changing it breaks links that use the old name; links with the team ID keep working.</>
+                                            : 'Optional. Replaces the team ID in mock URLs with a readable name. Must be unique.'}
+                                </p>
+                            </div>
+
                             <div className="grid gap-2">
                                 <Label>Team ID</Label>
                                 <div className="flex items-center gap-2">

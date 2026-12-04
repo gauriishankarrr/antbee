@@ -16,12 +16,12 @@ export default function DashboardLayout({
         <div className="flex h-screen bg-background text-foreground overflow-hidden">
             {/* Desktop Sidebar */}
             <div className="hidden md:block">
-                <Sidebar />
+                <Sidebar collapsible />
             </div>
 
             {/* Mobile Header */}
-            <div className="md:hidden fixed top-0 w-full z-50 bg-card/80 backdrop-blur-md border-b border-border flex items-center justify-between px-4 h-14">
-                <div className="font-bold text-lg">MockAPI</div>
+            <div className="md:hidden fixed top-0 w-full z-40 bg-card/80 backdrop-blur-md border-b flex items-center justify-between px-4 h-14">
+                <div className="font-semibold tracking-tight">MockAPI</div>
                 <Button variant="ghost" size="icon" onClick={() => setIsMobileOpen(true)}>
                     <Menu className="h-5 w-5" />
                 </Button>
@@ -31,7 +31,7 @@ export default function DashboardLayout({
             {isMobileOpen && (
                 <div className="fixed inset-0 z-50 md:hidden bg-background/80 backdrop-blur-sm">
                     <div className="fixed inset-y-0 left-0 w-72 bg-card border-r shadow-lg animate-in slide-in-from-left duration-300">
-                        <div className="absolute right-4 top-4 z-50">
+                        <div className="absolute right-2 top-2.5 z-50">
                             <Button variant="ghost" size="icon" onClick={() => setIsMobileOpen(false)}>
                                 <X className="h-5 w-5" />
                             </Button>

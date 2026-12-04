@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse, after } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { SLUG_RE } from '@/lib/mock-url'
 
 type Ctx = { params: Promise<{ slug: string[] }> }
 
@@ -26,24 +27,43 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
     // Reads need the service role: RLS hides endpoints/rules/responses/api_keys from anon callers.
     const supabase = createAdminClient()
 
-    // URLs are /api/mock/<team_id>/<path>. Legacy /api/mock/<path> still works while the path is unambiguous.
-    const teamId = UUID_RE.test(slug[0]) ? slug[0] : null
-    const mockPath = '/' + (teamId ? slug.slice(1) : slug).join('/')
-
     // 1. Endpoint + rules + responses + team keys in ONE round trip (PostgREST embeds).
     //    `!endpoint_id` pins the FK so response_rules is never mistaken for a join table.
-    let query = supabase
-        .from('endpoints')
-        .select(`id, team_id, is_active, method, require_api_key,
-            response_rules!endpoint_id(*),
-            endpoint_responses!endpoint_id(*),
-            teams(api_keys(key, is_active))`)
-        .eq('path', mockPath)
-        .eq('method', method)
-        .order('priority', { referencedTable: 'response_rules', ascending: true })
-        .order('created_at', { referencedTable: 'endpoint_responses', ascending: true })
-    if (teamId) query = query.eq('team_id', teamId)
-    const { data: matches, error: lookupError } = await query.limit(2)
+    const find = (path: string, team?: { id: string } | { slug: string }) => {
+        let q = supabase
+            .from('endpoints')
+            .select(`id, team_id, is_active, method, require_api_key,
+                response_rules!endpoint_id(*),
+                endpoint_responses!endpoint_id(*),
+                teams${team && 'slug' in team ? '!inner' : ''}(api_keys(key, is_active))`)
+            .eq('path', path)
+            .eq('method', method)
+            .order('priority', { referencedTable: 'response_rules', ascending: true })
+            .order('created_at', { referencedTable: 'endpoint_responses', ascending: true })
+        if (team && 'id' in team) q = q.eq('team_id', team.id)
+        if (team && 'slug' in team) q = q.eq('teams.slug', team.slug)
+        return q.limit(2)
+    }
+
+    // URLs: /api/mock/<team_id>/<path>, /api/mock/<team_slug>/<path>, or legacy /api/mock/<path>
+    // (works while only one team has that path). A slug-shaped first segment that matches no
+    // endpoint falls back to the legacy lookup, so old /api/mock/car/home links keep working.
+    const rest = '/' + slug.slice(1).join('/')
+    const full = '/' + slug.join('/')
+    let mockPath = full
+    let result: Awaited<ReturnType<typeof find>> | null = null
+    if (UUID_RE.test(slug[0])) {
+        mockPath = rest
+        result = await find(rest, { id: slug[0] })
+    } else {
+        if (slug.length > 1 && SLUG_RE.test(slug[0])) {
+            result = await find(rest, { slug: slug[0] })
+            if (!result.error && result.data?.length) mockPath = rest
+        }
+        // Also covers a missing teams.slug column (migration not run yet): result.error → legacy.
+        if (!result || result.error || !result.data?.length) result = await find(full)
+    }
+    const { data: matches, error: lookupError } = result
     const lookupDone = performance.now()
 
     if (lookupError) {
@@ -55,7 +75,7 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
     }
     if (matches.length > 1) {
         return NextResponse.json({
-            error: "Ambiguous path: several teams define this endpoint. Use /api/mock/<team_id>" + mockPath,
+            error: "Ambiguous path: several teams define this endpoint. Use /api/mock/<team_id or team name>" + mockPath,
         }, { status: 409 })
     }
     const endpoint = matches[0]

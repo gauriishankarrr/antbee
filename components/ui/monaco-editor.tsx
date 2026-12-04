@@ -10,9 +10,11 @@ interface MonacoEditorProps {
     language?: string
     readOnly?: boolean
     className?: string
+    /** Separate model per path, so each document keeps its own undo history. */
+    path?: string
 }
 
-export function MonacoEditor({ value, onChange, language = "json", readOnly = false, className }: MonacoEditorProps) {
+export function MonacoEditor({ value, onChange, language = "json", readOnly = false, className, path }: MonacoEditorProps) {
     const { resolvedTheme } = useTheme()
 
     const handleEditorDidMount: OnMount = (editor, monaco) => {
@@ -24,6 +26,7 @@ export function MonacoEditor({ value, onChange, language = "json", readOnly = fa
         <div className={`h-full w-full ${className}`}>
             <Editor
                 height="100%"
+                path={path}
                 language={language}
                 value={value}
                 onChange={onChange}

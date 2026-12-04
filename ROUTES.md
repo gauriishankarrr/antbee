@@ -77,9 +77,12 @@ All are client components using the browser client, so RLS limits data to the us
 ## 4. Mock requests: `/api/mock/...`
 
 ```
-/api/mock/<team_id>/<path>    preferred (copied by "Copy URL")
+/api/mock/<team_name>/<path>  when the team has a URL name (Settings → Team URL name); copied by "Copy URL"
+/api/mock/<team_id>/<path>    always works; copied when no name is set
 /api/mock/<path>              legacy, works only while one team owns <path>
 ```
+
+A first segment that looks like a team name (3–32 chars, `a-z 0-9 -`) but matches no endpoint in that team falls back to the legacy lookup, so old links like `/api/mock/car/home` keep working (one extra query).
 
 Steps, in order:
 

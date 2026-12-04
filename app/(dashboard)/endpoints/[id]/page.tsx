@@ -1,476 +1,435 @@
 "use client"
 
 import { toast } from "sonner"
-
-import { useState, useEffect } from 'react'
+import { use, useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
+import { mockUrl as buildMockUrl } from '@/lib/mock-url'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from "@/components/ui/select"
-import { ArrowLeft, Play, Plus, X, Check } from 'lucide-react'
-import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ArrowLeft, Braces, Check, Copy, KeyRound, Play, Plus, X } from 'lucide-react'
 import { MonacoEditor } from '@/components/ui/monaco-editor'
-import { ResponseRules } from '@/components/dashboard/response-rules'
+import { ResponseRules, ruleProblem, StatusSelect, statusColor, type Rule } from '@/components/dashboard/response-rules'
 import { RequestLogs } from '@/components/dashboard/request-logs'
 import { SchemaValidation } from '@/components/dashboard/schema-validation'
 
-// Types
-type EndpointResponse = {
+type Endpoint = {
     id: string
-    status_code: number
-    headers: Record<string, string>
-    body: any
-    delay_ms: number
+    team_id: string
+    name: string
+    method: string
+    path: string
+    is_active: boolean
+    require_api_key: boolean
 }
 
+type Header = { key: string; value: string }
+
+// Everything the Save button writes. Compared as JSON to know if there are unsaved changes.
+type Draft = { responseId: string; status: string; delay: number; headers: Header[]; body: string; rules: Rule[] }
+
+const DEFAULT_DRAFT: Draft = {
+    responseId: '',
+    status: '200',
+    delay: 0,
+    headers: [{ key: 'Content-Type', value: 'application/json' }],
+    body: JSON.stringify({ message: 'Hello World' }, null, 2),
+    rules: [],
+}
+
+const TAB = "rounded-none border-b-2 border-transparent px-3 h-11 text-xs font-medium uppercase tracking-wide data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+
 export default function EndpointDetailsPage({ params }: { params: Promise<{ id: string }> }) {
-    const [id, setId] = useState<string>('')
-    const [endpoint, setEndpoint] = useState<any>(null)
-    const [response, setResponse] = useState<EndpointResponse | null>(null)
-    const [bodyString, setBodyString] = useState('{}')
-    const [headerList, setHeaderList] = useState<{ key: string, value: string }[]>([])
+    const { id } = use(params)
+    const supabase = createClient()
+    const [endpoint, setEndpoint] = useState<Endpoint | null>(null)
+    const [draft, setDraft] = useState<Draft>(DEFAULT_DRAFT)
+    const [saved, setSaved] = useState<Draft>(DEFAULT_DRAFT)
     const [isLoading, setIsLoading] = useState(true)
     const [isSaving, setIsSaving] = useState(false)
-    const [jsonError, setJsonError] = useState<string | null>(null)
-    const [activeTab, setActiveTab] = useState<'body' | 'logs' | 'rules' | 'validation'>('body')
     const [schemaCode, setSchemaCode] = useState('')
     const [schemaLanguage, setSchemaLanguage] = useState<'swift' | 'kotlin'>('swift')
-    const router = useRouter()
-    const supabase = createClient()
+    const [tab, setTab] = useState('body')
+    const [teamSlug, setTeamSlug] = useState<string | null>(null)
+    const [editing, setEditing] = useState('default') // 'default' or a rule id: what the JSON editor shows
 
-    // Unwrap params
-    useEffect(() => {
-        params.then((resolvedParams) => {
-            setId(resolvedParams.id)
-        })
-    }, [params])
+    const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft(d => ({ ...d, [key]: value }))
+    const isDirty = JSON.stringify(draft) !== JSON.stringify(saved)
 
-    // Validate JSON
-    useEffect(() => {
-        try {
-            JSON.parse(bodyString)
-            setJsonError(null)
-        } catch (e: any) {
-            setJsonError(e.message)
+    let jsonError: string | null = null
+    let parsedBody: unknown = null
+    try { parsedBody = JSON.parse(draft.body) } catch (e) { jsonError = (e as Error).message }
+    const invalidRules = draft.rules.filter(r => ruleProblem(r)).length
+
+    // JSON editor target: the default body, or one rule's body (empty = rule keeps the default body).
+    const editingRule = draft.rules.find(r => r.id === editing)
+    const editorValue = editingRule ? (editingRule.condition.action_body ?? '') : draft.body
+    let editorError: string | null = editingRule ? null : jsonError
+    if (editingRule && editorValue.trim()) {
+        try { JSON.parse(editorValue) } catch (e) { editorError = (e as Error).message }
+    }
+    const setEditorValue = (v: string) => editingRule
+        ? set('rules', draft.rules.map(r => r.id === editing ? { ...r, condition: { ...r.condition, action_body: v } } : r))
+        : set('body', v)
+    const editRuleBody = (ruleId: string) => {
+        const rule = draft.rules.find(r => r.id === ruleId)
+        // Start an empty rule body from a copy of the default body.
+        if (rule && !rule.condition.action_body?.trim()) {
+            set('rules', draft.rules.map(r => r.id === ruleId ? { ...r, condition: { ...r.condition, action_body: draft.body } } : r))
         }
-    }, [bodyString])
+        setEditing(ruleId)
+        setTab('body')
+    }
 
-    // Fetch Data
     useEffect(() => {
-        if (!id) return
-
-        const fetchData = async () => {
-            setIsLoading(true)
-
-            // Fetch Endpoint
-            const { data: endpointData } = await supabase
-                .from('endpoints')
-                .select('*')
-                .eq('id', id)
-                .single()
-
-            setEndpoint(endpointData)
-
-            // Fetch Response Config
-            const { data: responses } = await supabase
-                .from('endpoint_responses')
-                .select('*')
-                .eq('endpoint_id', id)
-                .order('created_at', { ascending: true })
-                .limit(1)
-
-            if (responses && responses.length > 0) {
-                const resp = responses[0]
-                setResponse(resp)
-                setBodyString(JSON.stringify(resp.body, null, 2))
-                if (resp.headers) {
-                    setHeaderList(Object.entries(resp.headers).map(([k, v]) => ({ key: k, value: v as string })))
-                }
-            } else {
-                setResponse({
-                    id: '',
-                    status_code: 200,
-                    headers: { "Content-Type": "application/json" },
-                    body: { message: "Hello World" },
-                    delay_ms: 0
-                })
-                setBodyString(JSON.stringify({ message: "Hello World" }, null, 2))
-                setHeaderList([{ key: "Content-Type", value: "application/json" }])
-            }
-
+        (async () => {
+            const [{ data: ep }, { data: responses }, { data: rules }, { data: teams }] = await Promise.all([
+                supabase.from('endpoints').select('*').eq('id', id).single(),
+                supabase.from('endpoint_responses').select('*').eq('endpoint_id', id).order('created_at', { ascending: true }).limit(1),
+                supabase.from('response_rules').select('*').eq('endpoint_id', id).order('priority', { ascending: true }),
+                // Fails harmlessly (data null) until the teams.slug migration has run.
+                supabase.from('teams').select('id, slug'),
+            ])
+            setEndpoint(ep)
+            setTeamSlug(teams?.find(t => t.id === ep?.team_id)?.slug ?? null)
+            const r = responses?.[0]
+            const loaded: Draft = r ? {
+                responseId: r.id,
+                status: String(r.status_code ?? 200),
+                delay: r.delay_ms ?? 0,
+                headers: Object.entries(r.headers ?? {}).map(([key, value]) => ({ key, value: String(value) })),
+                body: JSON.stringify(r.body, null, 2),
+                rules: (rules ?? []) as Rule[],
+            } : { ...DEFAULT_DRAFT, rules: (rules ?? []) as Rule[] }
+            setDraft(loaded)
+            setSaved(loaded)
             setIsLoading(false)
-        }
+        })()
+    }, [id, supabase])
 
-        fetchData()
-    }, [id])
-
-    // Save Logic
-    const handleSave = async () => {
-        if (!response || !endpoint) return
+    const handleSave = useCallback(async () => {
+        if (jsonError) return toast.error("Response body is not valid JSON")
+        if (invalidRules) return toast.error(`Fix ${invalidRules} rule${invalidRules > 1 ? 's' : ''} before saving`)
         setIsSaving(true)
-
-        let bodyJson = {}
         try {
-            bodyJson = JSON.parse(bodyString)
-        } catch (e) {
-            toast.error("Invalid JSON")
-            setIsSaving(false)
-            return
-        }
-
-        const headerObj: Record<string, string> = {}
-        headerList.forEach(h => {
-            if (h.key) headerObj[h.key] = h.value
-        })
-
-        const payload = {
-            endpoint_id: id,
-            status_code: response.status_code,
-            headers: headerObj,
-            body: bodyJson,
-            delay_ms: response.delay_ms
-        }
-
-        if (response.id) {
-            const { error } = await supabase.from('endpoint_responses').update(payload).eq('id', response.id)
-            if (error) {
-                console.error("Error updating response:", error)
-                toast.error("Failed to save response: " + error.message)
+            // 1. Default response
+            const payload = {
+                endpoint_id: id,
+                status_code: Number(draft.status) || 200,
+                headers: Object.fromEntries(draft.headers.filter(h => h.key.trim()).map(h => [h.key.trim(), h.value])),
+                body: parsedBody,
+                delay_ms: draft.delay,
+            }
+            let responseId = draft.responseId
+            if (responseId) {
+                const { error } = await supabase.from('endpoint_responses').update(payload).eq('id', responseId)
+                if (error) throw error
             } else {
-                toast.success("Response configuration saved")
+                const { data, error } = await supabase.from('endpoint_responses').insert(payload).select('id').single()
+                if (error) throw error
+                responseId = data.id
             }
-        } else {
-            const { data, error } = await supabase.from('endpoint_responses').insert(payload).select().single()
-            if (error) {
-                console.error("Error creating response:", error)
-                toast.error("Failed to save response: " + error.message)
-            } else if (data) {
-                setResponse(data)
-                toast.success("Response configuration saved")
-            }
-        }
 
-        setIsSaving(false)
+            // 2. Rules: delete removed ones, upsert the rest with priority = position.
+            const removed = saved.rules.map(r => r.id).filter(rid => !draft.rules.some(r => r.id === rid))
+            if (removed.length) {
+                const { error } = await supabase.from('response_rules').delete().in('id', removed)
+                if (error) throw error
+            }
+            let rules: Rule[] = []
+            if (draft.rules.length) {
+                const rows = draft.rules.map((r, i) => ({
+                    ...(r.id.startsWith('temp-') ? {} : { id: r.id }),
+                    endpoint_id: id,
+                    condition: r.condition,
+                    response_id: r.response_id || null,
+                    priority: i,
+                }))
+                // defaultToNull: false lets new rows (no id) take the column default.
+                const { data, error } = await supabase.from('response_rules').upsert(rows, { defaultToNull: false }).select()
+                if (error) throw error
+                rules = (data as Rule[]).sort((a, b) => a.priority - b.priority)
+            }
+
+            // New rules get real ids on save; keep the editor on the same rule.
+            const editingIdx = draft.rules.findIndex(r => r.id === editing)
+            if (editingIdx >= 0 && rules[editingIdx]) setEditing(rules[editingIdx].id)
+
+            const next = { ...draft, responseId, status: String(payload.status_code), rules }
+            setDraft(next)
+            setSaved(next)
+            toast.success("Saved")
+        } catch (e) {
+            toast.error("Save failed: " + (e as Error).message)
+        } finally {
+            setIsSaving(false)
+        }
+    }, [draft, saved, id, jsonError, invalidRules, parsedBody, supabase, editing])
+
+    // Cmd/Ctrl+S saves; warn before leaving with unsaved changes.
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); if (isDirty && !isSaving) handleSave() }
+        }
+        const onUnload = (e: BeforeUnloadEvent) => { if (isDirty) e.preventDefault() }
+        window.addEventListener('keydown', onKey)
+        window.addEventListener('beforeunload', onUnload)
+        return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('beforeunload', onUnload) }
+    }, [isDirty, isSaving, handleSave])
+
+    // Saved immediately: these change who can call the endpoint, not the response.
+    const updateEndpoint = async (patch: Partial<Endpoint>, message: string) => {
+        const { error } = await supabase.from('endpoints').update(patch).eq('id', id)
+        if (error) return toast.error("Failed to update endpoint: " + error.message)
+        setEndpoint(ep => ep && { ...ep, ...patch })
+        toast.success(message)
     }
 
-    const toggleRequireApiKey = async (required: boolean) => {
-        const { error } = await supabase.from('endpoints').update({ require_api_key: required }).eq('id', id)
-        if (error) {
-            toast.error("Failed to update endpoint: " + error.message)
-            return
-        }
-        setEndpoint({ ...endpoint, require_api_key: required })
-        toast.success(required ? "API key now required" : "Endpoint is now public")
-    }
+    const mockUrl = endpoint ? buildMockUrl(typeof window === 'undefined' ? '' : window.location.origin, { id: endpoint.team_id, slug: teamSlug }, endpoint.path) : ''
 
-    // Test Logic
     const handleTest = async () => {
         if (!endpoint) return
-        const mockUrl = `${window.location.origin}/api/mock/${endpoint.team_id}${endpoint.path}`
+        if (isDirty) toast.warning("Testing the saved version. Save to test your changes.")
         let apiKey: string | undefined
         if (endpoint.require_api_key) {
-            const { data: keys } = await supabase
-                .from('api_keys')
-                .select('key')
-                .eq('team_id', endpoint.team_id)
-                .eq('is_active', true)
-                .limit(1)
+            const { data: keys } = await supabase.from('api_keys').select('key').eq('team_id', endpoint.team_id).eq('is_active', true).limit(1)
             apiKey = keys?.[0]?.key
+            if (!apiKey) return toast.error("This endpoint requires an API key, but your team has none. Create one in Settings.")
         }
-        // A new tab can't send the x-api-key header, so only open GETs directly when no key is required.
-        if (endpoint.method === 'GET' && !apiKey) {
-            window.open(mockUrl, '_blank')
-        } else {
-            try {
-                const res = await fetch(mockUrl, {
-                    method: endpoint.method,
-                    headers: apiKey ? { 'x-api-key': apiKey } : undefined,
-                })
-                const text = await res.text()
-                toast.success(`Status: ${res.status}`, { description: `Body: ${text.substring(0, 100)}${text.length > 100 ? '...' : ''}` })
-            } catch (e: any) {
-                toast.error("Request failed: " + e.message)
-            }
+        try {
+            const res = await fetch(mockUrl, { method: endpoint.method, headers: apiKey ? { 'x-api-key': apiKey } : undefined })
+            const text = await res.text()
+            const ruleId = res.headers.get('X-AntBee-Matched-Rule')
+            const ruleNo = saved.rules.findIndex(r => r.id === ruleId) + 1
+            toast[res.ok ? 'success' : 'error'](`${res.status} · ${ruleId ? `matched rule ${ruleNo || ''}` : 'default response'}`, {
+                description: text.length > 140 ? text.slice(0, 140) + '…' : text,
+                action: endpoint.method === 'GET' && !apiKey ? { label: 'Open', onClick: () => window.open(mockUrl, '_blank') } : undefined,
+            })
+        } catch (e) {
+            toast.error("Request failed: " + (e as Error).message)
         }
     }
 
-    if (isLoading) return <div className="p-8">Loading...</div>
-    if (!endpoint) return <div className="p-8">Endpoint not found</div>
+    if (isLoading) return <div className="p-8 text-sm text-muted-foreground">Loading…</div>
+    if (!endpoint) return <div className="p-8 text-sm">Endpoint not found. <Link href="/endpoints" className="underline">Back to endpoints</Link></div>
 
-    // Helper for status color
-    const getStatusColor = (code: number) => {
-        if (code >= 200 && code < 300) return "bg-green-500"
-        if (code >= 300 && code < 400) return "bg-blue-500"
-        if (code >= 400 && code < 500) return "bg-red-500"
-        return "bg-yellow-500"
-    }
+    const status = Number(draft.status) || 200
 
     return (
         <div className="flex flex-col h-full overflow-hidden bg-background">
-            {/* Top Bar */}
-            <div className="flex items-center justify-between px-6 py-4 border-b bg-card shrink-0">
-                <div className="flex items-center gap-4">
-                    <Button variant="ghost" size="icon" asChild>
-                        <Link href="/endpoints"><ArrowLeft className="h-4 w-4" /></Link>
-                    </Button>
-                    <div>
-                        <div className="flex items-center gap-3">
-                            <Badge variant={endpoint.method.toLowerCase() as any} className="uppercase px-2 py-0.5 text-xs">{endpoint.method}</Badge>
-                            <h1 className="text-xl font-bold tracking-tight font-mono truncate max-w-[200px] md:max-w-md">{endpoint.path}</h1>
-                        </div>
-                        <p className="text-muted-foreground text-xs mt-1 hidden md:block">Configure the mock response for this endpoint.</p>
+
+            {/* Top bar */}
+            <header className="flex flex-wrap items-center gap-x-3 gap-y-3 min-h-16 px-4 md:px-6 py-3 border-b bg-card shrink-0">
+                <Button variant="ghost" size="icon" className="h-8 w-8 -ml-1" asChild>
+                    <Link href="/endpoints" aria-label="Back to endpoints"><ArrowLeft className="h-4 w-4" /></Link>
+                </Button>
+                <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                        <h1 className="text-base font-semibold truncate">{endpoint.name}</h1>
+                        {!endpoint.is_active && <Badge variant="secondary" className="text-[10px]">Paused</Badge>}
+                        {endpoint.require_api_key && <KeyRound className="h-3.5 w-3.5 text-muted-foreground" aria-label="API key required" />}
                     </div>
-                </div>
-                <div className="flex items-center gap-3">
-                    <Button variant="outline" size="sm" onClick={handleTest} className="hidden md:flex">
-                        <Play className="h-4 w-4 mr-2" /> Test Endpoint
-                    </Button>
-                    <div className="h-6 w-px bg-border mx-2 hidden md:block" />
-                    <Button variant="ghost" size="sm" asChild className="hidden md:flex">
-                        <Link href="/endpoints">Cancel</Link>
-                    </Button>
-                    <Button size="sm" onClick={handleSave} disabled={isSaving}>
-                        {isSaving ? "Saving..." : "Save Changes"}
-                    </Button>
-                </div>
-            </div>
-
-            {/* Main Content Grid */}
-            <div className="flex-1 grid grid-cols-1 md:grid-cols-12 overflow-y-auto md:overflow-hidden min-h-0">
-                {/* Left Panel: Configuration */}
-                <div className="col-span-1 md:col-span-4 border-r bg-muted/10 p-6 overflow-y-auto space-y-6 md:h-full">
-
-                    {/* Response Settings */}
-                    <Card className="bg-card shadow-sm border-border/60">
-                        <CardHeader className="pb-3">
-                            <CardTitle className="text-sm font-medium flex items-center gap-2">
-                                <span className="p-1 rounded bg-primary/10 text-primary"><Check className="w-3 h-3" /></span>
-                                Response Settings
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent className="space-y-6">
-                            {/* Status Code */}
-                            <div className="space-y-3">
-                                <Label className="text-xs text-muted-foreground uppercase tracking-wider">HTTP Status Code</Label>
-                                <Select
-                                    value={response?.status_code.toString()}
-                                    onValueChange={(val) => setResponse(prev => prev ? ({ ...prev, status_code: parseInt(val) }) : null)}
-                                >
-                                    <SelectTrigger className="font-mono text-sm">
-                                        <div className="flex items-center gap-2">
-                                            <div className={`w-2 h-2 rounded-full ${getStatusColor(response?.status_code || 200)}`} />
-                                            <SelectValue placeholder="Select status" />
-                                        </div>
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="200">200 OK</SelectItem>
-                                        <SelectItem value="201">201 Created</SelectItem>
-                                        <SelectItem value="204">204 No Content</SelectItem>
-                                        <SelectItem value="400">400 Bad Request</SelectItem>
-                                        <SelectItem value="401">401 Unauthorized</SelectItem>
-                                        <SelectItem value="403">403 Forbidden</SelectItem>
-                                        <SelectItem value="404">404 Not Found</SelectItem>
-                                        <SelectItem value="500">500 Server Error</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-
-                            {/* Delay */}
-                            <div className="space-y-3">
-                                <div className="flex items-center justify-between">
-                                    <Label className="text-xs text-muted-foreground uppercase tracking-wider">Network Delay</Label>
-                                    <Badge variant="secondary" className="font-mono text-[10px]">{response?.delay_ms}ms</Badge>
-                                </div>
-                                <Slider
-                                    value={[response?.delay_ms || 0]}
-                                    max={2000}
-                                    step={50}
-                                    onValueChange={(vals) => setResponse(prev => prev ? ({ ...prev, delay_ms: vals[0] }) : null)}
-                                />
-                                <div className="flex justify-between text-[10px] text-muted-foreground font-mono">
-                                    <span>0ms</span>
-                                    <span>2s</span>
-                                </div>
-                            </div>
-
-                            {/* Access */}
-                            <div className="flex items-center justify-between gap-4">
-                                <div>
-                                    <Label htmlFor="require-api-key" className="text-xs text-muted-foreground uppercase tracking-wider">Require API Key</Label>
-                                    <p className="text-[10px] text-muted-foreground mt-1">
-                                        {endpoint.require_api_key ? 'Callers must send a team key in the x-api-key header.' : 'Public: anyone with the URL can call it.'}
-                                    </p>
-                                </div>
-                                <Switch
-                                    id="require-api-key"
-                                    checked={!!endpoint.require_api_key}
-                                    onCheckedChange={toggleRequireApiKey}
-                                />
-                            </div>
-                        </CardContent>
-                    </Card>
-
-                    {/* Response Headers */}
-                    <Card className="bg-card shadow-sm border-border/60">
-                        <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
-                            <CardTitle className="text-sm font-medium">Response Headers</CardTitle>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-6 text-xs text-primary hover:text-primary/80 px-2"
-                                onClick={() => setHeaderList([...headerList, { key: '', value: '' }])}
-                            >
-                                <Plus className="h-3 w-3 mr-1" /> Add Header
-                            </Button>
-                        </CardHeader>
-                        <CardContent className="space-y-0 divide-y divide-border/40">
-                            {/* Header List */}
-                            <div className="grid grid-cols-[1fr_1fr_24px] gap-4 py-2 px-1 text-[10px] font-medium text-muted-foreground uppercase">
-                                <div>Key</div>
-                                <div>Value</div>
-                                <div></div>
-                            </div>
-
-                            {headerList.map((h, i) => (
-                                <div key={i} className="grid grid-cols-[1fr_1fr_24px] gap-4 py-2 items-center group">
-                                    <Input
-                                        value={h.key}
-                                        onChange={(e) => {
-                                            const newList = [...headerList]
-                                            newList[i].key = e.target.value
-                                            setHeaderList(newList)
-                                        }}
-                                        className="h-7 text-xs font-mono bg-muted/40 border-transparent hover:border-border focus:border-primary px-2 transition-colors"
-                                        placeholder="Key"
-                                    />
-                                    <Input
-                                        value={h.value}
-                                        onChange={(e) => {
-                                            const newList = [...headerList]
-                                            newList[i].value = e.target.value
-                                            setHeaderList(newList)
-                                        }}
-                                        className="h-7 text-xs font-mono bg-muted/40 border-transparent hover:border-border focus:border-primary px-2 text-primary transition-colors"
-                                        placeholder="Value"
-                                    />
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-6 w-6 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive"
-                                        onClick={() => {
-                                            const newList = headerList.filter((_, idx) => idx !== i)
-                                            setHeaderList(newList)
-                                        }}
-                                    >
-                                        <X className="h-3 w-3" />
-                                    </Button>
-                                </div>
-                            ))}
-
-                            {headerList.length === 0 && (
-                                <div className="py-4 text-center text-xs text-muted-foreground italic">
-                                    No headers configured
-                                </div>
-                            )}
-                        </CardContent>
-                    </Card>
-                </div>
-
-                {/* Right Panel: Editor or Logs or Rules */}
-                <div className="col-span-1 md:col-span-8 flex flex-col h-[600px] md:h-full bg-background border-t md:border-t-0 md:border-l border-border min-h-0">
-                    {/* Tabs */}
-                    <div className="flex items-center justify-between border-b border-border px-4 bg-muted/20 overflow-x-auto hide-scrollbar">
-                        <div className="flex">
-                            <button
-                                onClick={() => setActiveTab('body')}
-                                className={`px-4 py-3 text-xs font-medium transition-colors border-b-2 whitespace-nowrap ${activeTab === 'body' ? 'text-foreground border-primary' : 'text-muted-foreground border-transparent hover:text-foreground'}`}
-                            >
-                                RESPONSE BODY
-                            </button>
-                            <button
-                                onClick={() => setActiveTab('logs')}
-                                className={`px-4 py-3 text-xs font-medium transition-colors border-b-2 whitespace-nowrap ${activeTab === 'logs' ? 'text-foreground border-primary' : 'text-muted-foreground border-transparent hover:text-foreground'}`}
-                            >
-                                REQUEST LOGS
-                            </button>
-                            <button
-                                onClick={() => setActiveTab('rules')}
-                                className={`px-4 py-3 text-xs font-medium transition-colors border-b-2 whitespace-nowrap ${activeTab === 'rules' ? 'text-foreground border-primary' : 'text-muted-foreground border-transparent hover:text-foreground'}`}
-                            >
-                                RESPONSE RULES
-                            </button>
-                            <button
-                                onClick={() => setActiveTab('validation')}
-                                className={`px-4 py-3 text-xs font-medium transition-colors border-b-2 whitespace-nowrap ${activeTab === 'validation' ? 'text-foreground border-primary' : 'text-muted-foreground border-transparent hover:text-foreground'}`}
-                            >
-                                SCHEMA VALIDATION
-                            </button>
-                        </div>
-                        {activeTab === 'body' && (
-                            <div className="hidden md:flex items-center gap-2">
-                                {/* Monaco has built-in formatting (Right Click -> Format Document) */}
-                                <span className="text-[10px] text-muted-foreground">Right click to format</span>
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Content Area */}
-                    <div className="flex-1 relative overflow-hidden min-h-0 bg-background flex flex-col">
-                        {activeTab === 'body' ? (
-                            <MonacoEditor
-                                value={bodyString}
-                                onChange={(val) => setBodyString(val || '')}
-                                className="h-full"
-                            />
-                        ) : activeTab === 'logs' ? (
-                            <RequestLogs endpointId={id} endpointPath={endpoint.path} />
-                        ) : activeTab === 'rules' ? (
-                            <div className="p-4 md:p-6 overflow-y-auto h-full">
-                                <ResponseRules endpointId={id} />
-                            </div>
-                        ) : activeTab === 'validation' ? (
-                            <div className="p-4 md:p-6 h-full overflow-hidden">
-                                <SchemaValidation
-                                    jsonBody={(() => {
-                                        try { return JSON.parse(bodyString) }
-                                        catch { return null }
-                                    })()}
-                                    code={schemaCode}
-                                    onCodeChange={setSchemaCode}
-                                    language={schemaLanguage}
-                                    onLanguageChange={setSchemaLanguage}
-                                />
-                            </div>
-                        ) : null}
-                    </div>
-
-                    {/* Footer - Only for Body */}
-                    {activeTab === 'body' && (
-                        <div className="h-8 border-t border-border bg-card flex items-center justify-between px-4 text-[10px] text-muted-foreground font-mono z-20 relative shrink-0">
-                            <div className="flex items-center gap-4">
-                                <span>JSON</span>
-                                <span>UTF-8</span>
-                                {jsonError && <span className="text-red-400 truncate max-w-[300px]" title={jsonError}>{jsonError}</span>}
-                            </div>
-                            <div className={`flex items-center gap-2 ${jsonError ? 'text-red-500' : 'text-green-500'}`}>
-                                {jsonError ? <X className="h-3 w-3" /> : <Check className="h-3 w-3" />}
-                                {jsonError ? "Invalid JSON" : "Valid JSON"}
-                            </div>
-                        </div>
+                    <button
+                        className="group mt-0.5 flex items-center gap-2 max-w-full text-left"
+                        onClick={() => { navigator.clipboard.writeText(mockUrl); toast.success("URL copied") }}
+                        title="Copy mock URL"
+                    >
+                        <Badge variant={endpoint.method.toLowerCase() as 'get'} className="uppercase px-1.5 py-0 text-[10px]">{endpoint.method}</Badge>
+                        <span className="font-mono text-xs text-muted-foreground truncate group-hover:text-foreground">
+                            {teamSlug && <span className="opacity-60">{teamSlug}</span>}{endpoint.path}
+                        </span>
+                        <Copy className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 shrink-0" />
+                    </button>
+                    {!teamSlug && (
+                        <Link href="/settings" className="text-[11px] text-primary hover:underline">
+                            Use a team name instead of the ID in this URL →
+                        </Link>
                     )}
                 </div>
+
+                <div className="flex items-center gap-2 ml-auto">
+                    <label className="flex items-center gap-2 h-8 px-3 rounded-md border text-xs font-medium cursor-pointer">
+                        <Switch
+                            checked={endpoint.is_active}
+                            onCheckedChange={v => updateEndpoint({ is_active: v }, v ? "Endpoint is live" : "Endpoint paused (returns 503)")}
+                        />
+                        {endpoint.is_active ? 'Live' : 'Paused'}
+                    </label>
+                    <Button variant="outline" size="sm" onClick={handleTest}>
+                        <Play className="h-3.5 w-3.5 mr-1.5" /> Test
+                    </Button>
+                    <Button size="sm" onClick={handleSave} disabled={!isDirty || isSaving} className="min-w-[7.5rem]">
+                        {isSaving ? "Saving…" : isDirty ? <><span className="h-1.5 w-1.5 rounded-full bg-current mr-2" />Save changes</> : <><Check className="h-3.5 w-3.5 mr-1.5" />Saved</>}
+                    </Button>
+                </div>
+            </header>
+
+            <div className="flex-1 grid grid-cols-1 lg:grid-cols-[minmax(26rem,34rem)_1fr] min-h-0 overflow-y-auto lg:overflow-hidden">
+                {/* Left: default response settings */}
+                <aside className="border-b lg:border-b-0 lg:border-r bg-muted/10 divide-y lg:overflow-y-auto">
+                    <section className="p-6 space-y-5">
+                        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Default response</h2>
+
+                        <div className="space-y-2">
+                            <Label className="text-xs font-medium">Status code</Label>
+                            <StatusSelect value={draft.status} onChange={v => set('status', v)} />
+                        </div>
+
+                        <div className="space-y-3">
+                            <div className="flex items-center justify-between">
+                                <Label className="text-xs font-medium" htmlFor="delay">Delay</Label>
+                                <div className="flex items-center gap-1">
+                                    <Input
+                                        id="delay"
+                                        type="number"
+                                        min={0}
+                                        max={30000}
+                                        step={50}
+                                        value={draft.delay}
+                                        onChange={e => set('delay', Math.min(30000, Math.max(0, Number(e.target.value) || 0)))}
+                                        className="h-8 w-20 text-xs font-mono text-right"
+                                    />
+                                    <span className="text-xs text-muted-foreground">ms</span>
+                                </div>
+                            </div>
+                            <Slider value={[Math.min(draft.delay, 3000)]} max={3000} step={50} onValueChange={v => set('delay', v[0])} />
+                        </div>
+                    </section>
+
+                    <section className="p-6 space-y-3">
+                        <div className="flex items-center justify-between">
+                            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Headers</h2>
+                            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => set('headers', [...draft.headers, { key: '', value: '' }])}>
+                                <Plus className="h-3 w-3 mr-1" /> Add
+                            </Button>
+                        </div>
+                        {draft.headers.length === 0 && <p className="text-xs text-muted-foreground">No headers.</p>}
+                        {draft.headers.map((h, i) => (
+                            <div key={i} className="grid grid-cols-[1fr_1fr_2rem] gap-2 items-center group">
+                                <Input
+                                    aria-label="Header name"
+                                    value={h.key}
+                                    placeholder="Name"
+                                    onChange={e => set('headers', draft.headers.map((x, j) => j === i ? { ...x, key: e.target.value } : x))}
+                                    className="h-8 text-xs font-mono"
+                                />
+                                <Input
+                                    aria-label="Header value"
+                                    value={h.value}
+                                    placeholder="Value"
+                                    onChange={e => set('headers', draft.headers.map((x, j) => j === i ? { ...x, value: e.target.value } : x))}
+                                    className="h-8 text-xs font-mono"
+                                />
+                                <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" aria-label="Remove header"
+                                    onClick={() => set('headers', draft.headers.filter((_, j) => j !== i))}>
+                                    <X className="h-3 w-3" />
+                                </Button>
+                            </div>
+                        ))}
+                    </section>
+
+                    <section className="p-6">
+                        <ResponseRules rules={draft.rules} onChange={rules => set('rules', rules)} defaultStatus={status} editingId={editingRule ? editing : ''} onEditBody={editRuleBody} />
+                    </section>
+
+                    <section className="p-6 space-y-3">
+                        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Access</h2>
+                        <div className="flex items-start justify-between gap-4">
+                            <div>
+                                <Label htmlFor="require-api-key" className="text-xs font-medium">Require API key</Label>
+                                <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
+                                    {endpoint.require_api_key ? 'Callers must send a team key in the x-api-key header.' : 'Public: anyone with the URL can call it.'}
+                                </p>
+                            </div>
+                            <Switch
+                                id="require-api-key"
+                                checked={endpoint.require_api_key}
+                                onCheckedChange={v => updateEndpoint({ require_api_key: v }, v ? "API key now required" : "Endpoint is now public")}
+                            />
+                        </div>
+                    </section>
+                </aside>
+
+                {/* Right: tabs */}
+                <Tabs value={tab} onValueChange={setTab} className="flex flex-col min-h-[600px] lg:min-h-0">
+                    <TabsList className="h-auto w-full justify-start rounded-none border-b bg-card p-0 px-3 overflow-x-auto shrink-0">
+                        <TabsTrigger value="body" className={TAB}>
+                            Response body {(jsonError || draft.rules.some(r => ruleProblem(r)?.includes('body'))) && <span className="ml-2 h-1.5 w-1.5 rounded-full bg-destructive" />}
+                        </TabsTrigger>
+                        <TabsTrigger value="logs" className={TAB}>Logs</TabsTrigger>
+                        <TabsTrigger value="validation" className={TAB}>Schema validation</TabsTrigger>
+                    </TabsList>
+
+                    <TabsContent value="body" className="mt-0 flex-1 min-h-0 flex flex-col">
+                        {draft.rules.length > 0 && (
+                            <div className="flex items-center gap-1 px-3 h-11 border-b overflow-x-auto shrink-0">
+                                <span className="text-xs text-muted-foreground mr-2 shrink-0">Editing</span>
+                                {[{ id: 'default', label: 'Default', code: status }, ...draft.rules.map((r, i) => ({
+                                    id: r.id, label: `Rule ${i + 1}`, code: Number(r.condition.action_status) || status,
+                                }))].map(t => {
+                                    const active = (editingRule ? editing : 'default') === t.id
+                                    return (
+                                        <button
+                                            key={t.id}
+                                            onClick={() => t.id === 'default' ? setEditing('default') : editRuleBody(t.id)}
+                                            className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs whitespace-nowrap transition-colors ${active ? 'bg-primary/10 text-primary font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+                                        >
+                                            <span className={`h-1.5 w-1.5 rounded-full ${statusColor(t.code)}`} />
+                                            {t.label}
+                                            <span className="font-mono opacity-70">{t.code}</span>
+                                        </button>
+                                    )
+                                })}
+                            </div>
+                        )}
+                        <div className="flex-1 min-h-0">
+                            <MonacoEditor
+                                path={editingRule ? `rule-${editing}.json` : 'default.json'}
+                                value={editorValue}
+                                onChange={v => setEditorValue(v || '')}
+                                className="h-full"
+                            />
+                        </div>
+                        <div className="h-8 border-t bg-card flex items-center justify-between gap-4 px-4 text-[11px] text-muted-foreground font-mono shrink-0">
+                            <span className="truncate">
+                                {editorError ?? (editingRule && !editorValue.trim()
+                                    ? 'Empty: this rule returns the default body'
+                                    : 'JSON')}
+                            </span>
+                            <button
+                                onClick={() => setEditorValue(JSON.stringify(JSON.parse(editorValue), null, 2))}
+                                disabled={!!editorError || !editorValue.trim()}
+                                className="ml-auto inline-flex items-center gap-1.5 h-6 px-2 rounded text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none"
+                                title="Pretty print (2-space indent)"
+                            >
+                                <Braces className="h-3 w-3" /> Pretty print
+                            </button>
+                            <span className={`flex items-center gap-1.5 shrink-0 ${editorError ? 'text-destructive' : 'text-green-500'}`}>
+                                {editorError ? <X className="h-3 w-3" /> : <Check className="h-3 w-3" />}
+                                {editorError ? 'Invalid JSON' : 'Valid JSON'}
+                            </span>
+                        </div>
+                    </TabsContent>
+
+                    <TabsContent value="logs" className="mt-0 flex-1 min-h-0 flex flex-col">
+                        <RequestLogs endpointId={id} endpointPath={endpoint.path} />
+                    </TabsContent>
+
+                    <TabsContent value="validation" className="mt-0 flex-1 min-h-0 overflow-hidden p-6">
+                        <SchemaValidation
+                            jsonBody={parsedBody}
+                            code={schemaCode}
+                            onCodeChange={setSchemaCode}
+                            language={schemaLanguage}
+                            onLanguageChange={setSchemaLanguage}
+                        />
+                    </TabsContent>
+                </Tabs>
             </div>
         </div>
     )

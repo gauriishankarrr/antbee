@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import Link from 'next/link'
+import { mockUrl } from '@/lib/mock-url'
 import { formatDistanceToNow } from 'date-fns'
 import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 
@@ -49,6 +50,15 @@ export default function EndpointsPage() {
             }
             return (data as Endpoint[]) || []
         }
+    })
+
+    // Team URL names for copied links. Fails harmlessly (empty) until the teams.slug migration has run.
+    const { data: teamSlugs = {} } = useQuery({
+        queryKey: ['team-slugs'],
+        queryFn: async () => {
+            const { data } = await supabase.from('teams').select('id, slug')
+            return Object.fromEntries((data ?? []).map(t => [t.id, t.slug])) as Record<string, string | null>
+        },
     })
 
     const [newEndpointName, setNewEndpointName] = useState('')
@@ -319,7 +329,7 @@ export default function EndpointsPage() {
                                                         size="icon"
                                                         className="h-8 w-8 hover:bg-white/10 hover:text-white"
                                                         onClick={() => {
-                                                            navigator.clipboard.writeText(`${window.location.origin}/api/mock/${endpoint.team_id}${endpoint.path}`);
+                                                            navigator.clipboard.writeText(mockUrl(window.location.origin, { id: endpoint.team_id, slug: teamSlugs[endpoint.team_id] }, endpoint.path));
                                                             toast.success("Copied URL to clipboard")
                                                         }}
                                                         title="Copy URL"
