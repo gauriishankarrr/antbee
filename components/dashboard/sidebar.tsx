@@ -90,7 +90,7 @@ export function Sidebar({ className, onClose, collapsible = false }: SidebarProp
             {/* Brand */}
             <div className={cn("flex h-14 items-center border-b shrink-0", mini ? "justify-center" : "px-4 gap-2.5")}>
                 <Logo />
-                {!mini && <span className="font-semibold tracking-tight">MockAPI</span>}
+                {!mini && <span className="font-semibold tracking-tight">AntiBee</span>}
             </div>
 
             {/* Nav */}

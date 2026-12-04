@@ -12,7 +12,7 @@ export function AuthCard({ title, description, footer, children }: {
             <div className="w-full max-w-sm">
                 <div className="flex items-center justify-center gap-2.5 mb-6">
                     <Logo />
-                    <span className="font-semibold tracking-tight">MockAPI</span>
+                    <span className="font-semibold tracking-tight">AntiBee</span>
                 </div>
                 <div className="rounded-lg border bg-card text-card-foreground shadow-sm p-6 space-y-5">
                     <div className="space-y-1.5 text-center">

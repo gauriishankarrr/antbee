@@ -1,236 +1,225 @@
 "use client"
 
-import { useState, useMemo } from 'react'
-import { Button } from '@/components/ui/button'
-import { Switch } from '@/components/ui/switch'
-import { MonacoEditor } from '@/components/ui/monaco-editor'
-import { CheckCircle2, AlertTriangle, Save, RefreshCw, Upload, Download, Columns, PanelLeft, FileJson, Network } from 'lucide-react'
-import { PageShell, SectionTitle } from '@/components/dashboard/page-shell'
-import { cn } from '@/lib/utils'
-import { VisualJsonEditor } from '@/components/gui-editor/visual-json-editor'
-import { ImportEndpointModal } from '@/components/gui-editor/import-modal'
+import { useMemo, useState } from 'react'
+import Link from 'next/link'
 import { toast } from 'sonner'
+import { AlignLeft, Check, ChevronsDownUp, ChevronsUpDown, Columns2, Copy, Download, FileJson, FolderOpen, ListTree, Loader2, Minimize2, Upload, X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { MonacoEditor } from '@/components/ui/monaco-editor'
+import { PageShell, SectionTitle } from '@/components/dashboard/page-shell'
+import { VisualJsonEditor, type Json } from '@/components/gui-editor/visual-json-editor'
+import { ImportEndpointModal, type PickedEndpoint } from '@/components/gui-editor/import-modal'
 import { createClient } from '@/lib/supabase/client'
+import { cn, METHOD_TEXT } from '@/lib/utils'
 
-// Mock initial JSON
-const DEFAULT_JSON = JSON.stringify({
-    "user_id": 1042,
-    "username": "admin_user",
-    "is_active": true,
-    "attributes": {
-        "role": "super_admin",
-        "permissions": [
-            "read",
-            "write"
-        ]
-    }
+const SAMPLE = JSON.stringify({
+    user_id: 1042,
+    username: 'admin_user',
+    is_active: true,
+    attributes: { role: 'super_admin', permissions: ['read', 'write'] },
 }, null, 2)
 
+const VIEWS = [
+    { id: 'gui', label: 'Tree', icon: ListTree },
+    { id: 'split', label: 'Split', icon: Columns2 },
+    { id: 'json', label: 'JSON', icon: FileJson },
+] as const
+
+const countNodes = (v: unknown): number =>
+    v !== null && typeof v === 'object' ? Object.values(v).reduce((n: number, c) => n + 1 + countNodes(c), 0) : 0
+
+const formatBytes = (n: number) => n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`
+
 export default function GuiEditorPage() {
-    const [jsonString, setJsonString] = useState(DEFAULT_JSON)
-    const [viewMode, setViewMode] = useState<'gui' | 'split' | 'json'>('split')
-    const [isImportOpen, setIsImportOpen] = useState(false)
-
-    const [targetEndpoint, setTargetEndpoint] = useState<any>(null)
-    const [syncToEndpoint, setSyncToEndpoint] = useState(false)
-    const [isSaving, setIsSaving] = useState(false)
     const supabase = createClient()
+    const [text, setText] = useState(SAMPLE)
+    const [view, setView] = useState<'gui' | 'split' | 'json'>('split')
+    const [importOpen, setImportOpen] = useState(false)
+    const [endpoint, setEndpoint] = useState<PickedEndpoint | null>(null)
+    const [savedText, setSavedText] = useState<string | null>(null) // last text loaded from/saved to the endpoint
+    const [saving, setSaving] = useState(false)
+    const [expand, setExpand] = useState({ open: true, key: 0 })
 
-    // Derived, not stored: parse once per change.
-    const { parsedData, errorMessage } = useMemo(() => {
+    const parsed = useMemo(() => {
+        try { return { data: JSON.parse(text) as Json, error: null } } catch (e) { return { data: null, error: (e as Error).message } }
+    }, [text])
+    const valid = parsed.error === null
+    const dirty = endpoint !== null && text !== savedText
+    const stats = valid ? `${countNodes(parsed.data)} nodes · ${formatBytes(new Blob([text]).size)}` : null
+
+    const reformat = (indent?: number) => valid && setText(JSON.stringify(parsed.data, null, indent))
+
+    const openEndpoint = (payload: string, ep: PickedEndpoint) => {
+        setText(payload)
+        setSavedText(payload)
+        setEndpoint(ep)
+        setImportOpen(false)
+        setExpand(e => ({ open: true, key: e.key + 1 }))
+    }
+
+    const saveToEndpoint = async () => {
+        if (!endpoint || !valid) return
+        setSaving(true)
         try {
-            return { parsedData: JSON.parse(jsonString), errorMessage: null as string | null }
+            const { data: existing, error: findErr } = await supabase
+                .from('endpoint_responses').select('id').eq('endpoint_id', endpoint.id)
+                .order('created_at', { ascending: true }).limit(1)
+            if (findErr) throw findErr
+            const { error } = existing?.[0]
+                ? await supabase.from('endpoint_responses').update({ body: parsed.data }).eq('id', existing[0].id)
+                : await supabase.from('endpoint_responses').insert({ endpoint_id: endpoint.id, status_code: 200, body: parsed.data, headers: { 'Content-Type': 'application/json' } })
+            if (error) throw error
+            setSavedText(text)
+            toast.success(`Saved to ${endpoint.method} ${endpoint.path}`)
         } catch (e) {
-            return { parsedData: null, errorMessage: (e as Error).message }
-        }
-    }, [jsonString])
-    const isValid = errorMessage === null
-
-    const handleGuiChange = (newJson: any) => {
-        setJsonString(JSON.stringify(newJson, null, 2))
-    }
-
-    const handleImport = (payload: string, endpoint?: any) => {
-        setJsonString(JSON.stringify(JSON.parse(payload), null, 2)) // Re-format
-        if (endpoint) {
-            setTargetEndpoint(endpoint)
-            setSyncToEndpoint(true)
-            toast.success(`Imported from ${endpoint.path}`)
-        } else {
-            toast.success("Payload imported successfully")
-        }
-        setIsImportOpen(false)
-    }
-
-    const handleSave = async () => {
-        if (!isValid) {
-            toast.error("Cannot save invalid JSON")
-            return
-        }
-
-        const jsonBody = JSON.parse(jsonString)
-
-        if (syncToEndpoint && targetEndpoint) {
-            // Save to Endpoint
-            setIsSaving(true)
-            try {
-                // Check if response exists
-                const { data: existingResponses } = await supabase
-                    .from('endpoint_responses')
-                    .select('id')
-                    .eq('endpoint_id', targetEndpoint.id)
-                    .order('created_at', { ascending: true })
-                    .limit(1)
-
-                if (existingResponses && existingResponses.length > 0) {
-                    // Update existing
-                    const { error } = await supabase
-                        .from('endpoint_responses')
-                        .update({ body: jsonBody })
-                        .eq('id', existingResponses[0].id)
-
-                    if (error) throw error
-                } else {
-                    // Create new
-                    const { error } = await supabase
-                        .from('endpoint_responses')
-                        .insert({
-                            endpoint_id: targetEndpoint.id,
-                            status_code: 200,
-                            body: jsonBody,
-                            headers: { "Content-Type": "application/json" }
-                        })
-
-                    if (error) throw error
-                }
-
-                toast.success(`Updated endpoint ${targetEndpoint.path}`)
-            } catch (e: any) {
-                console.error(e)
-                toast.error("Failed to save to endpoint: " + e.message)
-            } finally {
-                setIsSaving(false)
-            }
-        } else {
-            // Download File
-            const blob = new Blob([jsonString], { type: 'application/json' })
-            const url = URL.createObjectURL(blob)
-            const a = document.createElement('a')
-            a.href = url
-            a.download = targetEndpoint ? `${targetEndpoint.path.replace(/\//g, '_')}_response.json` : 'payload.json'
-            document.body.appendChild(a)
-            a.click()
-            document.body.removeChild(a)
-            URL.revokeObjectURL(url)
-            toast.success("File downloaded")
+            toast.error('Save failed: ' + (e as Error).message)
+        } finally {
+            setSaving(false)
         }
     }
 
-    const VIEWS = [
-        { id: 'gui', label: 'GUI', icon: PanelLeft },
-        { id: 'split', label: 'Split', icon: Columns },
-        { id: 'json', label: 'JSON', icon: FileJson },
-    ] as const
+    const download = () => {
+        const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+        const a = document.createElement('a')
+        a.href = url
+        a.download = endpoint ? `${endpoint.path.replace(/^\/+/, '').replace(/\//g, '_') || 'root'}.json` : 'payload.json'
+        a.click()
+        URL.revokeObjectURL(url)
+    }
+
+    const loadFile = async (file: File | undefined) => {
+        if (!file) return
+        if (file.size > 5_000_000) return toast.error('File is larger than 5 MB.')
+        setText(await file.text())
+        setEndpoint(null)
+        setSavedText(null)
+        setExpand(e => ({ open: true, key: e.key + 1 }))
+    }
 
     return (
         <PageShell
             full
             title="GUI Editor"
-            description="Edit a JSON payload visually or as raw text, then download it or sync it to an endpoint."
+            description="Edit JSON as a tree or as text. Open an endpoint's response to edit and save it."
             className="flex flex-col"
             actions={<>
-                {targetEndpoint && (
-                    <label htmlFor="sync-mode" className="flex items-center gap-2 h-8 px-3 rounded-md border text-xs font-medium cursor-pointer max-w-64">
-                        <Switch id="sync-mode" checked={syncToEndpoint} onCheckedChange={setSyncToEndpoint} />
-                        <Network className="h-3 w-3 shrink-0 text-muted-foreground" />
-                        <span className="truncate">Sync to <span className="font-mono">{targetEndpoint.path}</span></span>
-                    </label>
+                <label className="inline-flex items-center h-8 px-3 rounded-md border text-xs font-medium cursor-pointer hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
+                    <Upload className="h-3.5 w-3.5 mr-1.5" /> Open file
+                    <input type="file" accept=".json,application/json" className="sr-only" onChange={e => { loadFile(e.target.files?.[0]); e.target.value = '' }} />
+                </label>
+                <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
+                    <FolderOpen className="h-3.5 w-3.5 mr-1.5" /> Open endpoint
+                </Button>
+                <Button variant="outline" size="sm" onClick={download} disabled={!valid}>
+                    <Download className="h-3.5 w-3.5 mr-1.5" /> Download
+                </Button>
+                {endpoint && (
+                    <Button size="sm" className="min-w-[7.5rem]" onClick={saveToEndpoint} disabled={!valid || saving || !dirty}>
+                        {saving ? <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />Saving…</>
+                            : dirty ? <><span className="h-1.5 w-1.5 rounded-full bg-current mr-2" />Save</>
+                                : <><Check className="h-3.5 w-3.5 mr-1.5" />Saved</>}
+                    </Button>
                 )}
-                <Button variant="outline" size="sm" onClick={() => setIsImportOpen(true)}>
-                    <Download className="h-3.5 w-3.5 mr-1.5" /> Import
-                </Button>
-                <Button size="sm" className="min-w-[7.5rem]" onClick={handleSave} disabled={!isValid || isSaving}>
-                    {isSaving ? (
-                        <RefreshCw className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-                    ) : syncToEndpoint && targetEndpoint ? (
-                        <Upload className="h-3.5 w-3.5 mr-1.5" />
-                    ) : (
-                        <Save className="h-3.5 w-3.5 mr-1.5" />
-                    )}
-                    {isSaving ? "Saving…" : syncToEndpoint && targetEndpoint ? "Update endpoint" : "Download JSON"}
-                </Button>
             </>}
         >
             {/* Toolbar */}
-            <div className="flex items-center gap-1 px-3 h-11 border-b bg-card shrink-0">
-                {VIEWS.map(({ id, label, icon: Icon }) => (
-                    <button
-                        key={id}
-                        onClick={() => setViewMode(id)}
-                        className={cn(
-                            "inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs transition-colors",
-                            viewMode === id ? "bg-primary/10 text-primary font-medium" : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                        )}
-                    >
-                        <Icon className="h-3.5 w-3.5" /> {label}
-                    </button>
-                ))}
-                <span className={cn("ml-auto flex items-center gap-1.5 text-[11px] font-mono", isValid ? "text-green-500" : "text-destructive")}>
-                    {isValid ? <CheckCircle2 className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
-                    {isValid ? "Valid JSON" : "Invalid JSON"}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 md:px-4 py-2 min-h-11 border-b bg-card shrink-0">
+                <div className="inline-flex rounded-md bg-muted p-0.5" role="tablist" aria-label="View">
+                    {VIEWS.map(({ id, label, icon: Icon }) => (
+                        <button
+                            key={id}
+                            role="tab"
+                            aria-selected={view === id}
+                            onClick={() => setView(id)}
+                            className={cn(
+                                'inline-flex items-center gap-1.5 h-7 px-2.5 rounded text-xs font-medium transition-colors',
+                                view === id ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                            )}
+                        >
+                            <Icon className="h-3.5 w-3.5" /> {label}
+                        </button>
+                    ))}
+                </div>
+
+                {endpoint ? (
+                    <span className="inline-flex items-center gap-2 h-7 pl-2.5 pr-1 rounded-md border text-xs min-w-0 max-w-full">
+                        <span className="text-muted-foreground shrink-0">Editing</span>
+                        <span className={cn('font-mono font-semibold shrink-0', METHOD_TEXT[endpoint.method])}>{endpoint.method}</span>
+                        <Link href={`/endpoints/${endpoint.id}`} className="font-mono truncate hover:underline">{endpoint.path}</Link>
+                        <button onClick={() => { setEndpoint(null); setSavedText(null) }} className="h-5 w-5 shrink-0 flex items-center justify-center rounded hover:bg-muted text-muted-foreground" aria-label="Detach from endpoint" title="Detach from endpoint">
+                            <X className="h-3 w-3" />
+                        </button>
+                    </span>
+                ) : (
+                    <span className="text-xs text-muted-foreground">Scratch document</span>
+                )}
+
+                <span className={cn('ml-auto flex items-center gap-1.5 text-[11px] font-mono', valid ? 'text-muted-foreground' : 'text-destructive')}>
+                    {valid ? <Check className="h-3 w-3 text-green-500" /> : <X className="h-3 w-3" />}
+                    {valid ? stats : 'Invalid JSON'}
                 </span>
             </div>
 
             {/* Panels */}
             <div className="flex-1 flex min-h-0">
-                {viewMode !== 'json' && (
-                    <div className={cn("flex flex-col min-w-0 bg-muted/10", viewMode === 'split' ? "w-1/2 border-r" : "w-full")}>
-                        <div className="h-10 flex items-center px-4 border-b shrink-0">
-                            <SectionTitle>Structure</SectionTitle>
+                {view !== 'json' && (
+                    <section className={cn('flex flex-col min-w-0', view === 'split' ? 'w-1/2 border-r' : 'w-full')}>
+                        <div className="h-10 flex items-center gap-1 px-4 border-b shrink-0">
+                            <SectionTitle className="mr-auto">Tree</SectionTitle>
+                            <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={!valid} onClick={() => setExpand(e => ({ open: true, key: e.key + 1 }))}>
+                                <ChevronsUpDown className="h-3.5 w-3.5 mr-1" /> Expand
+                            </Button>
+                            <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={!valid} onClick={() => setExpand(e => ({ open: false, key: e.key + 1 }))}>
+                                <ChevronsDownUp className="h-3.5 w-3.5 mr-1" /> Collapse
+                            </Button>
                         </div>
-                        <div className="flex-1 overflow-y-auto p-4 relative">
-                            {isValid && parsedData ? (
-                                <VisualJsonEditor data={parsedData} onChange={handleGuiChange} />
+                        <div className="flex-1 overflow-auto p-3">
+                            {valid ? (
+                                <VisualJsonEditor
+                                    data={parsed.data as Json}
+                                    onChange={next => setText(JSON.stringify(next, null, 2))}
+                                    expanded={expand.open}
+                                    expandKey={expand.key}
+                                />
                             ) : (
-                                <div className="absolute inset-0 flex flex-col items-center justify-center p-8 text-center">
+                                <div className="h-full flex flex-col items-center justify-center text-center p-8">
                                     <div className="h-10 w-10 rounded-full bg-destructive/10 flex items-center justify-center mb-4">
-                                        <AlertTriangle className="h-5 w-5 text-destructive" />
+                                        <X className="h-5 w-5 text-destructive" />
                                     </div>
-                                    <p className="text-sm font-medium">Visual editor unavailable</p>
-                                    <p className="text-xs text-muted-foreground mt-1 max-w-[16rem]">Fix the JSON syntax errors to edit visually.</p>
-                                    <Button variant="outline" size="sm" className="mt-5" onClick={() => setViewMode('json')}>
-                                        Fix in JSON editor
-                                    </Button>
+                                    <p className="text-sm font-medium">The tree needs valid JSON</p>
+                                    <p className="text-xs text-muted-foreground mt-1 max-w-xs">{parsed.error}</p>
+                                    {view === 'gui' && <Button variant="outline" size="sm" className="mt-5" onClick={() => setView('split')}>Show the JSON</Button>}
                                 </div>
                             )}
                         </div>
-                    </div>
+                    </section>
                 )}
 
-                {viewMode !== 'gui' && (
-                    <div className={cn("flex flex-col min-w-0", viewMode === 'split' ? "w-1/2" : "w-full")}>
-                        <div className="h-10 flex items-center justify-between px-4 border-b shrink-0">
-                            <SectionTitle>Raw JSON</SectionTitle>
-                            <span className="text-[10px] text-muted-foreground font-mono">UTF-8</span>
+                {view !== 'gui' && (
+                    <section className={cn('flex flex-col min-w-0', view === 'split' ? 'w-1/2' : 'w-full')}>
+                        <div className="h-10 flex items-center gap-1 px-4 border-b shrink-0">
+                            <SectionTitle className="mr-auto">JSON</SectionTitle>
+                            <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={!valid} onClick={() => reformat(2)} title="Pretty print (2-space indent)">
+                                <AlignLeft className="h-3.5 w-3.5 mr-1" /> Format
+                            </Button>
+                            <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={!valid} onClick={() => reformat()} title="Remove whitespace">
+                                <Minimize2 className="h-3.5 w-3.5 mr-1" /> Minify
+                            </Button>
+                            <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => navigator.clipboard.writeText(text).then(() => toast.success('JSON copied'))}>
+                                <Copy className="h-3.5 w-3.5 mr-1" /> Copy
+                            </Button>
                         </div>
                         <div className="flex-1 min-h-0">
-                            <MonacoEditor
-                                language="json"
-                                value={jsonString}
-                                onChange={(val) => setJsonString(val || "{}")}
-                                className="h-full"
-                            />
+                            <MonacoEditor path="gui-editor.json" value={text} onChange={v => setText(v ?? '')} className="h-full" />
                         </div>
-                        <div className="h-8 border-t bg-card flex items-center px-4 text-[11px] font-mono shrink-0">
-                            <span className={cn("truncate", errorMessage ? "text-destructive" : "text-muted-foreground")}>
-                                {errorMessage ?? 'JSON'}
-                            </span>
+                        <div className={cn('h-8 border-t bg-card flex items-center px-4 text-[11px] font-mono shrink-0', valid ? 'text-muted-foreground' : 'text-destructive')}>
+                            <span className="truncate">{parsed.error ?? 'Valid JSON'}</span>
                         </div>
-                    </div>
+                    </section>
                 )}
             </div>
 
-            <ImportEndpointModal open={isImportOpen} onOpenChange={setIsImportOpen} onImport={handleImport} />
+            <ImportEndpointModal open={importOpen} onOpenChange={setImportOpen} onImport={openEndpoint} />
         </PageShell>
     )
 }

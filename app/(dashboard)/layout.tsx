@@ -22,7 +22,7 @@ export default function DashboardLayout({
 
             {/* Mobile Header */}
             <div className="md:hidden fixed top-0 w-full z-40 bg-card/80 backdrop-blur-md border-b flex items-center justify-between px-4 h-14">
-                <div className="font-semibold tracking-tight">MockAPI</div>
+                <div className="font-semibold tracking-tight">AntiBee</div>
                 <Button variant="ghost" size="icon" onClick={() => setIsMobileOpen(true)}>
                     <Menu className="h-5 w-5" />
                 </Button>

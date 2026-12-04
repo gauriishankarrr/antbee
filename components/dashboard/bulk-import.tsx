@@ -28,7 +28,7 @@ const EXAMPLE = `{
 }`
 
 // Prompt users paste into ChatGPT/Claude/etc. with their own JSON files attached; the reply imports as-is.
-const AI_PROMPT = `Convert the attached JSON file(s) into mock API endpoints for MockAPI.
+const AI_PROMPT = `Convert the attached JSON file(s) into mock API endpoints for AntiBee.
 
 Return ONLY one JSON object, no explanation, in exactly this format:
 {
@@ -67,10 +67,15 @@ Guidelines:
 - Remove comments; the output must be valid JSON.`
 
 /** Header buttons for the Endpoints page: Export (download JSON) and Import (paste or upload the same format). */
-export function BulkImportExport({ onImported }: { onImported: () => void }) {
+export function BulkImportExport({ onImported, open, onOpenChange: setOpen, text, onTextChange: setText }: {
+    onImported: () => void
+    /** Controlled by the Endpoints page so a dropped export file can open this dialog prefilled. */
+    open: boolean
+    onOpenChange: (open: boolean) => void
+    text: string
+    onTextChange: (text: string) => void
+}) {
     const supabase = createClient()
-    const [open, setOpen] = useState(false)
-    const [text, setText] = useState('')
     const [busy, setBusy] = useState(false)
     const [exporting, setExporting] = useState(false)
 
@@ -162,8 +167,8 @@ export function BulkImportExport({ onImported }: { onImported: () => void }) {
 
                     <label
                         className="flex items-center justify-center gap-2 h-16 rounded-md border border-dashed text-sm text-muted-foreground cursor-pointer hover:bg-muted/50 focus-within:ring-2 focus-within:ring-ring"
-                        onDragOver={e => e.preventDefault()}
-                        onDrop={e => { e.preventDefault(); pickFile(e.dataTransfer.files[0]) }}
+                        onDragOver={e => { e.preventDefault(); e.stopPropagation() }}
+                        onDrop={e => { e.preventDefault(); e.stopPropagation(); pickFile(e.dataTransfer.files[0]) }}
                     >
                         <FileUp className="h-4 w-4" /> Choose a .json file or drop it here
                         <input type="file" accept=".json,application/json" className="sr-only" onChange={e => { pickFile(e.target.files?.[0]); e.target.value = '' }} />

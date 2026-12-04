@@ -6,8 +6,8 @@ import { createClient } from '@/lib/supabase/client'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Plus, Search, Play, Pause, Trash2, Loader2, AlertCircle, Network, Copy, X, KeyRound } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { Plus, Search, Play, Pause, Trash2, Loader2, AlertCircle, Network, Copy, X, KeyRound, FileUp, Check } from 'lucide-react'
+import { cn, METHOD_TEXT } from '@/lib/utils'
 import {
     Dialog,
     DialogContent,
@@ -24,6 +24,8 @@ import Link from 'next/link'
 import { mockUrl } from '@/lib/mock-url'
 import { ensureTeamId } from '@/lib/team'
 import { BulkImportExport } from '@/components/dashboard/bulk-import'
+import { StatusSelect } from '@/components/dashboard/response-rules'
+import { MonacoEditor } from '@/components/ui/monaco-editor'
 import { formatDistanceToNow } from 'date-fns'
 import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 
@@ -39,9 +41,6 @@ type Endpoint = {
 }
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
-const METHOD_TEXT: Record<string, string> = {
-    GET: 'text-blue-500', POST: 'text-green-500', PUT: 'text-orange-500', PATCH: 'text-yellow-600 dark:text-yellow-500', DELETE: 'text-red-500',
-}
 
 export default function EndpointsPage() {
     const supabase = createClient()
@@ -77,6 +76,16 @@ export default function EndpointsPage() {
     const [isCreateOpen, setIsCreateOpen] = useState(false)
     const [isCreating, setIsCreating] = useState(false)
     const [error, setError] = useState<string | null>(null)
+    // Body from a dropped JSON file; null = plain "New endpoint" dialog without the content pane.
+    const [newBody, setNewBody] = useState<string | null>(null)
+    const [newStatus, setNewStatus] = useState('200')
+    const [dragging, setDragging] = useState(false)
+    const [importOpen, setImportOpen] = useState(false)
+    const [importText, setImportText] = useState('')
+    const bodyError = useMemo(() => {
+        if (newBody === null) return null
+        try { JSON.parse(newBody); return null } catch (e) { return (e as Error).message }
+    }, [newBody])
     const [searchQuery, setSearchQuery] = useState('')
     const [methodFilter, setMethodFilter] = useState('ALL')
 
@@ -101,18 +110,30 @@ export default function EndpointsPage() {
             // 2. Create Endpoint
             const safePath = newEndpointPath.startsWith('/') ? newEndpointPath : `/${newEndpointPath}`
 
-            const { error: endpointError } = await supabase.from('endpoints').insert({
+            const { data: created, error: endpointError } = await supabase.from('endpoints').insert({
                 team_id: teamId,
                 name: newEndpointName,
                 method: newEndpointMethod,
                 path: safePath,
-            })
+            }).select('id').single()
 
             if (endpointError) throw endpointError
+
+            if (newBody !== null) {
+                const { error: responseError } = await supabase.from('endpoint_responses').insert({
+                    endpoint_id: created.id,
+                    status_code: Number(newStatus) || 200,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.parse(newBody),
+                    delay_ms: 0,
+                })
+                if (responseError) throw responseError
+            }
 
             setIsCreateOpen(false)
             setNewEndpointName('')
             setNewEndpointPath('')
+            setNewBody(null)
             fetchEndpoints()
             toast.success("Endpoint created successfully")
         } catch (err: any) {
@@ -144,14 +165,57 @@ export default function EndpointsPage() {
     }
 
 
-    const openCreate = () => { setError(null); setIsCreateOpen(true) }
+    const openCreate = () => { setError(null); setNewBody(null); setIsCreateOpen(true) }
+
+    // Dropping a JSON file anywhere on the page: an export/import file opens Import, anything else
+    // opens New endpoint with the file as the response body (name and path from the file name).
+    const handleDrop = async (e: React.DragEvent) => {
+        e.preventDefault()
+        setDragging(false)
+        if (isCreateOpen || importOpen) return
+        const file = e.dataTransfer.files[0]
+        if (!file) return
+        if (!/\.json$/i.test(file.name) && file.type !== 'application/json') return toast.error('Drop a .json file')
+        if (file.size > 5_000_000) return toast.error('File is larger than 5 MB.')
+        const text = await file.text()
+        let data: unknown
+        try { data = JSON.parse(text) } catch { /* open anyway; the editor shows the error */ }
+        const isImportFile = !!data && typeof data === 'object' && !Array.isArray(data) && Array.isArray((data as { endpoints?: unknown }).endpoints)
+        if (isImportFile) {
+            setImportText(text)
+            setImportOpen(true)
+            return
+        }
+        const base = file.name.replace(/\.json$/i, '')
+        const slug = base.toLowerCase().replace(/[^a-z0-9/_-]+/g, '-').replace(/^-+|-+$/g, '') || 'data'
+        setNewEndpointName(base)
+        setNewEndpointPath(`/${slug}`)
+        setNewEndpointMethod('GET')
+        setNewStatus('200')
+        setNewBody(data === undefined ? text : JSON.stringify(data, null, 2))
+        setError(null)
+        setIsCreateOpen(true)
+    }
     const filtering = !!searchQuery || methodFilter !== 'ALL'
 
     return (
+        <div
+            className="relative h-full"
+            onDragOver={e => { if (e.dataTransfer.types.includes('Files') && !isCreateOpen && !importOpen) { e.preventDefault(); setDragging(true) } }}
+            onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }}
+            onDrop={handleDrop}
+        >
+        {dragging && (
+            <div className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primary bg-background/85 backdrop-blur-sm">
+                <FileUp className="h-8 w-8 text-primary" />
+                <p className="text-sm font-medium">Drop a JSON file to create an endpoint</p>
+                <p className="text-xs text-muted-foreground">An Export file opens Import instead</p>
+            </div>
+        )}
         <PageShell
             title="Endpoints"
             description={isLoading ? 'Loading…' : `${endpoints.length} endpoint${endpoints.length === 1 ? '' : 's'} · ${endpoints.filter(e => e.is_active).length} live`}
-            actions={<><BulkImportExport onImported={fetchEndpoints} /><Button size="sm" onClick={openCreate}><Plus className="h-3.5 w-3.5 mr-1.5" /> New endpoint</Button></>}
+            actions={<><BulkImportExport onImported={fetchEndpoints} open={importOpen} onOpenChange={setImportOpen} text={importText} onTextChange={setImportText} /><Button size="sm" onClick={openCreate}><Plus className="h-3.5 w-3.5 mr-1.5" /> New endpoint</Button></>}
         >
             {(isLoading || endpoints.length > 0) && (
                 <div className="flex flex-col sm:flex-row sm:items-center gap-3">
@@ -289,43 +353,72 @@ export default function EndpointsPage() {
             )}
 
             <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-                <DialogContent className="sm:max-w-md">
-                    <DialogHeader>
-                        <DialogTitle>New endpoint</DialogTitle>
-                        <DialogDescription>Pick a method and path. You can set the response next.</DialogDescription>
-                    </DialogHeader>
+                <DialogContent className={newBody === null ? 'sm:max-w-md' : 'sm:max-w-5xl p-0 gap-0 overflow-hidden'}>
                     <form
-                        className="space-y-4"
                         onSubmit={e => { e.preventDefault(); handleCreateEndpoint() }}
+                        className={newBody === null ? 'space-y-4' : 'grid md:grid-cols-[20rem_1fr] max-h-[85vh]'}
                     >
-                        {error && (
-                            <div className="p-3 rounded-md bg-destructive/10 text-destructive text-xs flex items-center gap-2">
-                                <AlertCircle className="h-4 w-4 shrink-0" /> {error}
+                        {/* Left: config */}
+                        <div className={newBody === null ? 'space-y-4' : 'p-6 space-y-4 border-b md:border-b-0 md:border-r flex flex-col'}>
+                            <DialogHeader>
+                                <DialogTitle>New endpoint</DialogTitle>
+                                <DialogDescription>
+                                    {newBody === null
+                                        ? 'Pick a method and path. You can set the response next.'
+                                        : 'The dropped file becomes the response body. Edit it on the right.'}
+                                </DialogDescription>
+                            </DialogHeader>
+                            {error && (
+                                <div className="p-3 rounded-md bg-destructive/10 text-destructive text-xs flex items-center gap-2">
+                                    <AlertCircle className="h-4 w-4 shrink-0" /> {error}
+                                </div>
+                            )}
+                            <div className="space-y-2">
+                                <Label htmlFor="name" className="text-xs font-medium">Name</Label>
+                                <Input id="name" autoFocus value={newEndpointName} onChange={e => setNewEndpointName(e.target.value)} placeholder="Get users" />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="path" className="text-xs font-medium">Method and path</Label>
+                                <div className="flex gap-2">
+                                    <Select value={newEndpointMethod} onValueChange={setNewEndpointMethod}>
+                                        <SelectTrigger className="w-28 font-mono text-xs" aria-label="Method"><SelectValue /></SelectTrigger>
+                                        <SelectContent>
+                                            {METHODS.map(m => <SelectItem key={m} value={m} className="font-mono text-xs">{m}</SelectItem>)}
+                                        </SelectContent>
+                                    </Select>
+                                    <Input id="path" value={newEndpointPath} onChange={e => setNewEndpointPath(e.target.value)} placeholder="/api/users" className="font-mono text-sm" />
+                                </div>
+                            </div>
+                            {newBody !== null && (
+                                <div className="space-y-2">
+                                    <Label className="text-xs font-medium">Status code</Label>
+                                    <StatusSelect value={newStatus} onChange={setNewStatus} />
+                                </div>
+                            )}
+                            <DialogFooter className={newBody === null ? '' : 'mt-auto pt-4'}>
+                                <Button type="button" variant="ghost" onClick={() => setIsCreateOpen(false)}>Cancel</Button>
+                                <Button type="submit" disabled={isCreating || !newEndpointName.trim() || !newEndpointPath.trim() || !!bodyError}>
+                                    {isCreating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                    {isCreating ? 'Creating…' : 'Create endpoint'}
+                                </Button>
+                            </DialogFooter>
+                        </div>
+
+                        {/* Right: content */}
+                        {newBody !== null && (
+                            <div className="flex flex-col min-h-0 min-w-0">
+                                <div className="h-[50vh] md:h-[70vh] min-h-0">
+                                    <MonacoEditor path="dropped.json" value={newBody} onChange={v => setNewBody(v ?? '')} className="h-full" />
+                                </div>
+                                <div className="h-8 border-t bg-card flex items-center justify-between gap-4 px-4 text-[11px] font-mono text-muted-foreground shrink-0">
+                                    <span className="truncate">{bodyError ?? 'Response body'}</span>
+                                    <span className={`flex items-center gap-1.5 shrink-0 ${bodyError ? 'text-destructive' : 'text-green-500'}`}>
+                                        {bodyError ? <X className="h-3 w-3" /> : <Check className="h-3 w-3" />}
+                                        {bodyError ? 'Invalid JSON' : 'Valid JSON'}
+                                    </span>
+                                </div>
                             </div>
                         )}
-                        <div className="space-y-2">
-                            <Label htmlFor="name" className="text-xs font-medium">Name</Label>
-                            <Input id="name" autoFocus value={newEndpointName} onChange={e => setNewEndpointName(e.target.value)} placeholder="Get users" />
-                        </div>
-                        <div className="space-y-2">
-                            <Label htmlFor="path" className="text-xs font-medium">Method and path</Label>
-                            <div className="flex gap-2">
-                                <Select value={newEndpointMethod} onValueChange={setNewEndpointMethod}>
-                                    <SelectTrigger className="w-28 font-mono text-xs" aria-label="Method"><SelectValue /></SelectTrigger>
-                                    <SelectContent>
-                                        {METHODS.map(m => <SelectItem key={m} value={m} className="font-mono text-xs">{m}</SelectItem>)}
-                                    </SelectContent>
-                                </Select>
-                                <Input id="path" value={newEndpointPath} onChange={e => setNewEndpointPath(e.target.value)} placeholder="/api/users" className="font-mono text-sm" />
-                            </div>
-                        </div>
-                        <DialogFooter>
-                            <Button type="button" variant="ghost" onClick={() => setIsCreateOpen(false)}>Cancel</Button>
-                            <Button type="submit" disabled={isCreating || !newEndpointName.trim() || !newEndpointPath.trim()}>
-                                {isCreating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                {isCreating ? 'Creating…' : 'Create endpoint'}
-                            </Button>
-                        </DialogFooter>
                     </form>
                 </DialogContent>
             </Dialog>
@@ -338,5 +431,6 @@ export default function EndpointsPage() {
                 description="This deletes the endpoint, its responses and rules. This cannot be undone."
             />
         </PageShell>
+        </div>
     )
 }

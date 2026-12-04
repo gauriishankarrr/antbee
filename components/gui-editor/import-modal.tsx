@@ -1,167 +1,109 @@
 "use client"
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Check, Loader2, Search } from 'lucide-react'
+import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { Search, Loader2, Network, Check } from 'lucide-react'
+import { ShimmerRows } from '@/components/dashboard/page-shell'
 import { createClient } from '@/lib/supabase/client'
-import { cn } from '@/lib/utils'
+import { cn, METHOD_TEXT } from '@/lib/utils'
 
-interface ImportEndpointModalProps {
+export type PickedEndpoint = { id: string; name: string; method: string; path: string }
+
+/** Pick an endpoint and load its default response body into the GUI editor. */
+export function ImportEndpointModal({ open, onOpenChange, onImport }: {
     open: boolean
     onOpenChange: (open: boolean) => void
-    onImport: (payload: string, endpoint?: any) => void
-}
-
-export function ImportEndpointModal({ open, onOpenChange, onImport }: ImportEndpointModalProps) {
-    const [endpoints, setEndpoints] = useState<any[]>([])
-    const [isLoading, setIsLoading] = useState(false)
-    const [searchQuery, setSearchQuery] = useState('')
-    const [selectedEndpoint, setSelectedEndpoint] = useState<any>(null)
-    const [selectedType, setSelectedType] = useState<'response' | 'request'>('response')
+    onImport: (payload: string, endpoint: PickedEndpoint) => void
+}) {
     const supabase = createClient()
+    const [search, setSearch] = useState('')
+    const [selected, setSelected] = useState<PickedEndpoint | null>(null)
+    const [loading, setLoading] = useState(false)
 
-    useEffect(() => {
-        if (open) {
-            fetchEndpoints()
-        }
-    }, [open])
+    const { data: endpoints = [], isLoading } = useQuery({
+        queryKey: ['gui-editor-endpoints'],
+        enabled: open,
+        queryFn: async () => {
+            const { data, error } = await supabase.from('endpoints').select('id, name, method, path').order('created_at', { ascending: false })
+            if (error) throw error
+            return data as PickedEndpoint[]
+        },
+    })
 
-    const fetchEndpoints = async () => {
-        setIsLoading(true)
-        const { data, error } = await supabase.from('endpoints').select('*').order('created_at', { ascending: false })
-        if (data) setEndpoints(data)
-        setIsLoading(false)
-    }
+    const q = search.toLowerCase()
+    const filtered = endpoints.filter(e => e.path.toLowerCase().includes(q) || e.name.toLowerCase().includes(q))
 
-    const filteredEndpoints = endpoints.filter(e =>
-        e.path.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        e.name.toLowerCase().includes(searchQuery.toLowerCase())
-    )
-
-    const handleConfirm = async () => {
-        if (!selectedEndpoint) return
-
-        setIsLoading(true)
+    const confirm = async (ep = selected) => {
+        if (!ep) return
+        setLoading(true)
         try {
-            // Fetch the actual response configured for this endpoint
-            const { data: responses, error } = await supabase
+            const { data, error } = await supabase
                 .from('endpoint_responses')
                 .select('body')
-                .eq('endpoint_id', selectedEndpoint.id)
+                .eq('endpoint_id', ep.id)
                 .order('created_at', { ascending: true })
                 .limit(1)
-
-            if (responses && responses.length > 0 && responses[0].body) {
-                // Determine if body is object or string, try to parse if string
-                let payload = responses[0].body
-                if (typeof payload === 'string') {
-                    try {
-                        // Check if it's already JSON string
-                        JSON.parse(payload)
-                        // It is valid JSON string, but we want to pass the string to the editor
-                    } catch {
-                        // It might be a plain string, structure it
-                        payload = JSON.stringify({ message: payload })
-                    }
-                } else {
-                    payload = JSON.stringify(payload, null, 2)
-                }
-                onImport(payload, selectedEndpoint)
-            } else {
-                // Fallback if no response found
-                const fallback = {
-                    message: "No response configured for this endpoint yet.",
-                    endpoint: selectedEndpoint.path
-                }
-                onImport(JSON.stringify(fallback, null, 2), selectedEndpoint)
-            }
-        } catch (err) {
-            console.error("Failed to import", err)
+            if (error) throw error
+            const body = data?.[0]?.body
+            // A plain-string body isn't editable as a tree; wrap it so it still loads.
+            const payload = body == null ? {} : typeof body === 'string' ? (() => { try { return JSON.parse(body) } catch { return { message: body } } })() : body
+            onImport(JSON.stringify(payload, null, 2), ep)
+        } catch (e) {
+            toast.error('Could not load the response: ' + (e as Error).message)
         } finally {
-            setIsLoading(false)
+            setLoading(false)
         }
     }
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-[600px] h-[500px] flex flex-col p-0 gap-0 bg-[#1e1e1e] border-white/10 overflow-hidden">
-                <div className="p-6 border-b border-white/5">
+            <DialogContent className="sm:max-w-lg h-[min(560px,85vh)] flex flex-col p-0 gap-0 overflow-hidden">
+                <div className="p-6 pb-4 space-y-4 border-b">
                     <DialogHeader>
-                        <DialogTitle>Import from Endpoint</DialogTitle>
-                        <DialogDescription>
-                            Select an existing endpoint to import its payload structure.
-                        </DialogDescription>
+                        <DialogTitle>Open an endpoint&apos;s response</DialogTitle>
+                        <DialogDescription>Its default response body loads into the editor, and Save writes it back.</DialogDescription>
                     </DialogHeader>
-
-                    <div className="relative mt-4">
-                        <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                        <Input
-                            placeholder="Search endpoints..."
-                            className="pl-9 bg-white/5 border-white/10"
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                        />
+                    <div className="relative">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                        <Input autoFocus placeholder="Search by name or path" className="h-9 pl-9 text-sm" value={search} onChange={e => setSearch(e.target.value)} />
                     </div>
                 </div>
 
-                <ScrollArea className="flex-1 bg-black/20">
-                    <div className="p-2 space-y-1">
-                        {isLoading ? (
-                            <div className="p-8 text-center text-muted-foreground flex flex-col items-center">
-                                <Loader2 className="h-6 w-6 animate-spin mb-2" />
-                                Loading...
-                            </div>
-                        ) : filteredEndpoints.length === 0 ? (
-                            <div className="p-8 text-center text-muted-foreground">
-                                No endpoints found.
-                            </div>
-                        ) : (
-                            filteredEndpoints.map(endpoint => (
-                                <button
-                                    key={endpoint.id}
-                                    onClick={() => setSelectedEndpoint(endpoint)}
-                                    className={cn(
-                                        "w-full flex items-center justify-between p-3 rounded-lg text-left transition-all border border-transparent",
-                                        selectedEndpoint?.id === endpoint.id
-                                            ? "bg-primary/20 border-primary/50"
-                                            : "hover:bg-white/5 hover:border-white/10"
-                                    )}
-                                >
-                                    <div className="flex items-center gap-3 min-w-0">
-                                        <div className={cn(
-                                            "h-8 w-8 rounded-md flex items-center justify-center shrink-0 text-xs font-bold",
-                                            endpoint.method === 'GET' && "bg-blue-500/20 text-blue-400",
-                                            endpoint.method === 'POST' && "bg-green-500/20 text-green-400",
-                                            endpoint.method === 'DELETE' && "bg-red-500/20 text-red-400",
-                                            endpoint.method === 'PUT' && "bg-orange-500/20 text-orange-400",
-                                            endpoint.method === 'PATCH' && "bg-yellow-500/20 text-yellow-400",
-                                        )}>
-                                            {endpoint.method}
-                                        </div>
-                                        <div className="truncate">
-                                            <div className="font-medium text-sm text-foreground truncate">{endpoint.path}</div>
-                                            <div className="text-xs text-muted-foreground truncate">{endpoint.name}</div>
-                                        </div>
-                                    </div>
-                                    {selectedEndpoint?.id === endpoint.id && (
-                                        <Check className="h-4 w-4 text-primary shrink-0" />
-                                    )}
-                                </button>
-                            ))
-                        )}
-                    </div>
-                </ScrollArea>
+                <div className="flex-1 overflow-y-auto p-2">
+                    {isLoading ? (
+                        <ShimmerRows rows={5} className="border-0" />
+                    ) : filtered.length === 0 ? (
+                        <p className="p-8 text-center text-xs text-muted-foreground">{endpoints.length ? 'No endpoints match.' : 'No endpoints yet.'}</p>
+                    ) : filtered.map(e => (
+                        <button
+                            key={e.id}
+                            onClick={() => setSelected(e)}
+                            onDoubleClick={() => { setSelected(e); confirm(e) }}
+                            className={cn(
+                                'w-full flex items-center gap-3 px-3 h-12 rounded-md text-left transition-colors',
+                                selected?.id === e.id ? 'bg-primary/10' : 'hover:bg-muted',
+                            )}
+                        >
+                            <span className={cn('w-12 shrink-0 font-mono text-xs font-semibold', METHOD_TEXT[e.method] ?? 'text-muted-foreground')}>{e.method}</span>
+                            <span className="min-w-0 flex-1">
+                                <span className="block text-sm font-medium truncate">{e.name}</span>
+                                <span className="block font-mono text-xs text-muted-foreground truncate">{e.path}</span>
+                            </span>
+                            {selected?.id === e.id && <Check className="h-4 w-4 text-primary shrink-0" />}
+                        </button>
+                    ))}
+                </div>
 
-                <div className="p-4 border-t border-white/5 bg-muted/5 flex justify-end gap-2">
+                <DialogFooter className="p-4 border-t">
                     <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-                    <Button onClick={handleConfirm} disabled={!selectedEndpoint}>
-                        Import Payload
+                    <Button onClick={() => confirm()} disabled={!selected || loading}>
+                        {loading && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />} Open response
                     </Button>
-                </div>
+                </DialogFooter>
             </DialogContent>
         </Dialog>
     )

@@ -8,7 +8,7 @@ import Providers from "@/components/providers"
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "MockAPI SaaS",
+  title: "AntiBee",
   description: "API mocking and request inspection platform",
 };
 
