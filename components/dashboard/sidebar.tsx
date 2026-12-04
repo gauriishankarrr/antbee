@@ -1,8 +1,9 @@
 'use client'
 
+import { Logo } from '@/components/logo'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { LayoutDashboard, ChartLine, Route, ScrollText, FolderOpen, Globe, FileJson, Settings, LogOut, Hexagon, Sun, Moon, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
+import { LayoutDashboard, ChartLine, Route, ScrollText, FolderOpen, Globe, FileJson, Settings, LogOut, Sun, Moon, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useTheme } from "next-themes"
 import { cn } from '@/lib/utils'
 import { createClient } from '@/lib/supabase/client'
@@ -88,9 +89,7 @@ export function Sidebar({ className, onClose, collapsible = false }: SidebarProp
         )}>
             {/* Brand */}
             <div className={cn("flex h-14 items-center border-b shrink-0", mini ? "justify-center" : "px-4 gap-2.5")}>
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                    <Hexagon className="h-4.5 w-4.5 fill-current" />
-                </div>
+                <Logo />
                 {!mini && <span className="font-semibold tracking-tight">MockAPI</span>}
             </div>
 

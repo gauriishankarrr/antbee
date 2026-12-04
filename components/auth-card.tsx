@@ -1,4 +1,4 @@
-import { Hexagon } from 'lucide-react'
+import { Logo } from '@/components/logo'
 
 /** Centered auth screen: brand mark, compact card, optional line of links below it. */
 export function AuthCard({ title, description, footer, children }: {
@@ -11,9 +11,7 @@ export function AuthCard({ title, description, footer, children }: {
         <div className="min-h-screen grid place-items-center bg-background p-4">
             <div className="w-full max-w-sm">
                 <div className="flex items-center justify-center gap-2.5 mb-6">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                        <Hexagon className="h-4.5 w-4.5 fill-current" />
-                    </div>
+                    <Logo />
                     <span className="font-semibold tracking-tight">MockAPI</span>
                 </div>
                 <div className="rounded-lg border bg-card text-card-foreground shadow-sm p-6 space-y-5">

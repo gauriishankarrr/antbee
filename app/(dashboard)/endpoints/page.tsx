@@ -6,7 +6,6 @@ import { createClient } from '@/lib/supabase/client'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Badge } from '@/components/ui/badge'
 import { Plus, Search, Play, Pause, Trash2, Loader2, AlertCircle, Network, Copy, X, KeyRound } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
@@ -23,7 +22,8 @@ import { useRouter } from 'next/navigation'
 import { Label } from '@/components/ui/label'
 import Link from 'next/link'
 import { mockUrl } from '@/lib/mock-url'
-import { myMemberships } from '@/lib/team'
+import { ensureTeamId } from '@/lib/team'
+import { BulkImportExport } from '@/components/dashboard/bulk-import'
 import { formatDistanceToNow } from 'date-fns'
 import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 
@@ -39,6 +39,9 @@ type Endpoint = {
 }
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
+const METHOD_TEXT: Record<string, string> = {
+    GET: 'text-blue-500', POST: 'text-green-500', PUT: 'text-orange-500', PATCH: 'text-yellow-600 dark:text-yellow-500', DELETE: 'text-red-500',
+}
 
 export default function EndpointsPage() {
     const supabase = createClient()
@@ -93,27 +96,7 @@ export default function EndpointsPage() {
             const { data: { user } } = await supabase.auth.getUser()
             if (!user) throw new Error("Not authenticated")
 
-            // 1. Get or Create Team
-            let teamId: string | null = null
-            const { data: teams } = await myMemberships(supabase, user.id).limit(1)
-
-            if (teams && teams.length > 0) {
-                teamId = teams[0].team_id
-            } else {
-                // Create a team using the secure RPC
-                const { data: newTeamId, error: teamError } = await supabase.rpc('create_team', { name: 'My Team' })
-
-                if (teamError) {
-                    console.error("Team creation error:", teamError)
-                    throw new Error("Could not create a team. Please try again.")
-                }
-
-                if (newTeamId) {
-                    teamId = newTeamId
-                }
-            }
-
-            if (!teamId) throw new Error("No team found or created")
+            const teamId = await ensureTeamId(supabase, user.id)
 
             // 2. Create Endpoint
             const safePath = newEndpointPath.startsWith('/') ? newEndpointPath : `/${newEndpointPath}`
@@ -168,7 +151,7 @@ export default function EndpointsPage() {
         <PageShell
             title="Endpoints"
             description={isLoading ? 'Loading…' : `${endpoints.length} endpoint${endpoints.length === 1 ? '' : 's'} · ${endpoints.filter(e => e.is_active).length} live`}
-            actions={<Button size="sm" onClick={openCreate}><Plus className="h-3.5 w-3.5 mr-1.5" /> New endpoint</Button>}
+            actions={<><BulkImportExport onImported={fetchEndpoints} /><Button size="sm" onClick={openCreate}><Plus className="h-3.5 w-3.5 mr-1.5" /> New endpoint</Button></>}
         >
             {(isLoading || endpoints.length > 0) && (
                 <div className="flex flex-col sm:flex-row sm:items-center gap-3">
@@ -242,9 +225,9 @@ export default function EndpointsPage() {
                                     >
                                         <td className="px-4 md:px-6 py-3.5 max-w-0 w-full">
                                             <div className="flex items-center gap-3 min-w-0">
-                                                <Badge variant={endpoint.method.toLowerCase() as 'get'} className="uppercase font-mono text-[10px] px-1.5 py-0 w-14 justify-center shrink-0">
+                                                <span className={cn("w-14 shrink-0 font-mono text-xs font-semibold", METHOD_TEXT[endpoint.method] ?? 'text-muted-foreground')}>
                                                     {endpoint.method}
-                                                </Badge>
+                                                </span>
                                                 <div className="min-w-0">
                                                     <Link
                                                         href={`/endpoints/${endpoint.id}`}
