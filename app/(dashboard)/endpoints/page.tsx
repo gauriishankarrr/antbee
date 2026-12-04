@@ -119,16 +119,16 @@ export default function EndpointsPage() {
 
             if (endpointError) throw endpointError
 
-            if (newBody !== null) {
-                const { error: responseError } = await supabase.from('endpoint_responses').insert({
-                    endpoint_id: created.id,
-                    status_code: Number(newStatus) || 200,
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.parse(newBody),
-                    delay_ms: 0,
-                })
-                if (responseError) throw responseError
-            }
+            // Always create the default response (same default the detail page shows), so the
+            // mock URL works before the user ever opens the endpoint and clicks Save.
+            const { error: responseError } = await supabase.from('endpoint_responses').insert({
+                endpoint_id: created.id,
+                status_code: Number(newStatus) || 200,
+                headers: { 'Content-Type': 'application/json' },
+                body: newBody !== null ? JSON.parse(newBody) : { message: 'Hello World' },
+                delay_ms: 0,
+            })
+            if (responseError) throw responseError
 
             setIsCreateOpen(false)
             setNewEndpointName('')

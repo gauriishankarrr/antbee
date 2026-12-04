@@ -99,7 +99,20 @@ export default function EndpointDetailsPage({ params }: { params: Promise<{ id: 
             ])
             setEndpoint(ep)
             setTeamSlug(teams?.find(t => t.id === ep?.team_id)?.slug ?? null)
-            const r = responses?.[0]
+            let r = responses?.[0]
+            // No response row yet (endpoint made before defaults were saved): create it now.
+            // Otherwise the page shows "Saved" for a draft that was never stored, and Save stays
+            // disabled until the user edits something.
+            if (!r && ep) {
+                const { data: created } = await supabase.from('endpoint_responses').insert({
+                    endpoint_id: id,
+                    status_code: Number(DEFAULT_DRAFT.status),
+                    headers: Object.fromEntries(DEFAULT_DRAFT.headers.map(h => [h.key, h.value])),
+                    body: JSON.parse(DEFAULT_DRAFT.body),
+                    delay_ms: DEFAULT_DRAFT.delay,
+                }).select().single()
+                if (created) r = created
+            }
             const loaded: Draft = r ? {
                 responseId: r.id,
                 status: String(r.status_code ?? 200),
