@@ -31,7 +31,9 @@ export function TeamSlugPrompt() {
             if (error) return null // don't lock anyone out over a failed lookup
             const suggestion = slugify(user.email?.split('@')[0] ?? '')
             // Only the team the app works in (oldest membership) needs a name.
-            const team = memberships?.[0]?.teams as { id: string; slug?: string | null } | undefined
+            // Many-to-one embed: an object at runtime, typed as an array by supabase-js.
+            const embedded: unknown = memberships?.[0]?.teams
+            const team = (Array.isArray(embedded) ? embedded[0] : embedded) as { id: string; slug?: string | null } | undefined
             if (!team) return { teamId: null, suggestion } // no team yet: create one on save
             if (!('slug' in team) || team.slug) return null // named, or slug column missing
             return { teamId: team.id, suggestion }
