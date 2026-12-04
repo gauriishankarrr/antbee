@@ -49,9 +49,9 @@ export default function GuiEditorPage() {
 
     const reformat = (indent?: number) => valid && setText(JSON.stringify(parsed.data, null, indent))
 
-    const openEndpoint = (payload: string, ep: PickedEndpoint) => {
+    const openEndpoint = (payload: string, ep: PickedEndpoint, stored: boolean) => {
         setText(payload)
-        setSavedText(payload)
+        setSavedText(stored ? payload : null) // null = never stored, so Save is enabled
         setEndpoint(ep)
         setImportOpen(false)
         setExpand(e => ({ open: true, key: e.key + 1 }))

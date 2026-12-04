@@ -85,15 +85,21 @@ export async function importEndpoints(supabase: SupabaseClient, teamId: string, 
     // Match by method+path (unique within the import) rather than trusting row order.
     const idOf = new Map(created.map(c => [`${c.method} ${c.path}`, c.id as string]))
 
-    // ponytail: no transaction; if a later insert fails the endpoints exist without responses. Re-running skips them, so fix by hand or delete and retry.
-    const { error: resErr } = await supabase.from('endpoint_responses').insert(
-        todo.map(e => ({ endpoint_id: idOf.get(`${e.method} ${e.path}`), ...e.response })),
-    )
-    if (resErr) throw resErr
-    const rules = todo.flatMap(e => (e.rules ?? []).map((r, i) => ({ endpoint_id: idOf.get(`${e.method} ${e.path}`), condition: r.condition, priority: i })))
-    if (rules.length) {
-        const { error: ruleErr } = await supabase.from('response_rules').insert(rules)
-        if (ruleErr) throw ruleErr
+    // No transaction: if a later insert fails, delete the endpoints just created (responses and
+    // rules cascade) so nothing is left half-imported, then rethrow.
+    try {
+        const { error: resErr } = await supabase.from('endpoint_responses').insert(
+            todo.map(e => ({ endpoint_id: idOf.get(`${e.method} ${e.path}`), ...e.response })),
+        )
+        if (resErr) throw resErr
+        const rules = todo.flatMap(e => (e.rules ?? []).map((r, i) => ({ endpoint_id: idOf.get(`${e.method} ${e.path}`), condition: r.condition, priority: i })))
+        if (rules.length) {
+            const { error: ruleErr } = await supabase.from('response_rules').insert(rules)
+            if (ruleErr) throw ruleErr
+        }
+    } catch (e) {
+        await supabase.from('endpoints').delete().in('id', [...idOf.values()])
+        throw e
     }
     return { added: todo.length, skipped: items.length - todo.length }
 }

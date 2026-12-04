@@ -17,7 +17,7 @@ export type PickedEndpoint = { id: string; name: string; method: string; path: s
 export function ImportEndpointModal({ open, onOpenChange, onImport }: {
     open: boolean
     onOpenChange: (open: boolean) => void
-    onImport: (payload: string, endpoint: PickedEndpoint) => void
+    onImport: (payload: string, endpoint: PickedEndpoint, stored: boolean) => void
 }) {
     const supabase = createClient()
     const [search, setSearch] = useState('')
@@ -51,7 +51,8 @@ export function ImportEndpointModal({ open, onOpenChange, onImport }: {
             const body = data?.[0]?.body
             // A plain-string body isn't editable as a tree; wrap it so it still loads.
             const payload = body == null ? {} : typeof body === 'string' ? (() => { try { return JSON.parse(body) } catch { return { message: body } } })() : body
-            onImport(JSON.stringify(payload, null, 2), ep)
+            // stored=false: no response row yet, so the editor must offer Save instead of showing "Saved".
+            onImport(JSON.stringify(payload, null, 2), ep, data?.length > 0)
         } catch (e) {
             toast.error('Could not load the response: ' + (e as Error).message)
         } finally {
