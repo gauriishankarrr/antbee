@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { SLUG_RE } from '@/lib/mock-url'
+import { myMemberships } from '@/lib/team'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
@@ -24,13 +25,16 @@ export function TeamSlugPrompt() {
     const { data } = useQuery({
         queryKey: ['team-needing-slug'],
         queryFn: async () => {
-            const [{ data: { user } }, { data: teams, error }] = await Promise.all([
-                supabase.auth.getUser(),
-                supabase.from('teams').select('id, slug').order('created_at', { ascending: true }),
-            ])
-            if (error || !user) return null // e.g. slug column missing: don't block the app
-            const team = teams?.length ? teams.find(t => !t.slug) : { id: null } // no team yet: create one on save
-            return team ? { teamId: team.id as string | null, suggestion: slugify(user.email?.split('@')[0] ?? '') } : null
+            const { data: { user } } = await supabase.auth.getUser()
+            if (!user) return null
+            const { data: memberships, error } = await myMemberships(supabase, user.id).limit(1)
+            if (error) return null // don't lock anyone out over a failed lookup
+            const suggestion = slugify(user.email?.split('@')[0] ?? '')
+            // Only the team the app works in (oldest membership) needs a name.
+            const team = memberships?.[0]?.teams as { id: string; slug?: string | null } | undefined
+            if (!team) return { teamId: null, suggestion } // no team yet: create one on save
+            if (!('slug' in team) || team.slug) return null // named, or slug column missing
+            return { teamId: team.id, suggestion }
         },
     })
 
@@ -52,7 +56,8 @@ export function TeamSlugPrompt() {
             }
             const { error } = await supabase.from('teams').update({ slug: value }).eq('id', teamId).select('id').single()
             if (error) throw error
-            await queryClient.invalidateQueries()
+            queryClient.setQueryData(['team-needing-slug'], null) // close now, don't wait for the refetch
+            queryClient.invalidateQueries()
             toast.success(`Your mock URLs now start with /api/mock/${value}/`)
         } catch (err) {
             const x = err as { code?: string; message?: string }

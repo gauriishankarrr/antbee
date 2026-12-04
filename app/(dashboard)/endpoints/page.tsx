@@ -21,6 +21,7 @@ import {
 import { Label } from '@/components/ui/label'
 import Link from 'next/link'
 import { mockUrl } from '@/lib/mock-url'
+import { myMemberships } from '@/lib/team'
 import { formatDistanceToNow } from 'date-fns'
 import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 
@@ -88,7 +89,7 @@ export default function EndpointsPage() {
 
             // 1. Get or Create Team
             let teamId: string | null = null
-            const { data: teams } = await supabase.from('team_members').select('team_id').eq('user_id', user.id).limit(1)
+            const { data: teams } = await myMemberships(supabase, user.id).limit(1)
 
             if (teams && teams.length > 0) {
                 teamId = teams[0].team_id

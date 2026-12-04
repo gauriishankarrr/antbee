@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { useTheme } from "next-themes"
 import { cn } from '@/lib/utils'
 import { SLUG_RE } from '@/lib/mock-url'
+import { myMemberships } from '@/lib/team'
 import { toast } from 'sonner'
 import {
     DropdownMenu,
@@ -93,7 +94,9 @@ export default function SettingsPage() {
             setLoading(true)
 
             // 1. Get User Teams
-            const { data: teamMembers } = await supabase.from('team_members').select('team_id, role, teams(*)')
+            // Only this user's memberships (RLS also returns teammates' rows), oldest first.
+            const { data: { user } } = await supabase.auth.getUser()
+            const { data: teamMembers } = user ? await myMemberships(supabase, user.id) : { data: null }
 
             if (teamMembers && teamMembers.length > 0) {
                 const teamsList = teamMembers.map((tm: any) => ({ ...tm.teams, role: tm.role }))
