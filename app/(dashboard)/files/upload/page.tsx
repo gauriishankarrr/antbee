@@ -3,7 +3,7 @@
 import { useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { PageShell, SectionTitle } from '@/components/dashboard/page-shell'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -87,60 +87,57 @@ export default function UploadPage() {
     }
 
     return (
-        <div className="flex flex-col h-full p-6 max-w-2xl mx-auto w-full">
-            <div className="mb-6">
-                <h1 className="text-3xl font-bold tracking-tight">Upload File</h1>
-                <p className="text-muted-foreground mt-2">
-                    Upload a file to host and share.
-                </p>
-            </div>
-
-            <Card className="border-border/50 bg-card/50 backdrop-blur-sm">
-                <CardHeader>
-                    <CardTitle>File Details</CardTitle>
-                    <CardDescription>Configure file settings before uploading.</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-6">
-                    {/* File Dropzone */}
+        <PageShell
+            title="Upload file"
+            description="Upload a file to host and share."
+            className="max-w-2xl"
+            actions={<>
+                <Button variant="ghost" size="sm" onClick={() => router.back()}>Cancel</Button>
+                <Button size="sm" onClick={handleUpload} disabled={!file || uploading}>
+                    <Upload className="h-3.5 w-3.5 mr-1.5" /> {uploading ? 'Uploading…' : 'Upload'}
+                </Button>
+            </>}
+        >
+            <div className="rounded-lg border bg-card divide-y">
+                <section className="p-6 space-y-3">
+                    <SectionTitle>File</SectionTitle>
                     {!file ? (
                         <div
-                            className="border-2 border-dashed border-border rounded-xl p-12 text-center hover:bg-muted/50 transition-colors cursor-pointer"
+                            role="button"
+                            tabIndex={0}
+                            className="rounded-lg border-2 border-dashed p-10 text-center hover:bg-muted/40 hover:border-primary/40 transition-colors cursor-pointer"
                             onDragOver={(e) => e.preventDefault()}
                             onDrop={handleDrop}
                             onClick={() => inputRef.current?.click()}
+                            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') inputRef.current?.click() }}
                         >
-                            <Upload className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-                            <h3 className="text-lg font-medium mb-1">Drag file here</h3>
-                            <p className="text-sm text-muted-foreground">or click to browse</p>
-                            <input
-                                ref={inputRef}
-                                type="file"
-                                className="hidden"
-                                onChange={handleFileSelect}
-                            />
+                            <div className="h-10 w-10 mx-auto rounded-full bg-muted flex items-center justify-center mb-3">
+                                <Upload className="h-5 w-5 text-muted-foreground" />
+                            </div>
+                            <p className="text-sm font-medium">Drop a file here</p>
+                            <p className="text-xs text-muted-foreground mt-1">or click to browse</p>
+                            <input ref={inputRef} type="file" className="hidden" onChange={handleFileSelect} />
                         </div>
                     ) : (
-                        <div className="flex items-center justify-between p-4 border border-border rounded-lg bg-background/50">
-                            <div className="flex items-center gap-3">
-                                <div className="p-2 bg-primary/10 rounded text-primary">
-                                    <FileIcon className="h-6 w-6" />
-                                </div>
-                                <div>
-                                    <p className="font-medium">{file.name}</p>
-                                    <p className="text-xs text-muted-foreground">
-                                        {(file.size / 1024).toFixed(2)} KB
-                                    </p>
-                                </div>
+                        <div className="flex items-center gap-3 rounded-md border p-3 bg-muted/20">
+                            <div className="h-9 w-9 shrink-0 rounded-md bg-primary/10 text-primary flex items-center justify-center">
+                                <FileIcon className="h-4 w-4" />
                             </div>
-                            <Button variant="ghost" size="icon" onClick={() => setFile(null)}>
+                            <div className="min-w-0 flex-1">
+                                <p className="text-sm font-medium truncate">{file.name}</p>
+                                <p className="text-xs text-muted-foreground">{(file.size / 1024).toFixed(2)} KB</p>
+                            </div>
+                            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setFile(null)} aria-label="Remove file">
                                 <X className="h-4 w-4" />
                             </Button>
                         </div>
                     )}
+                </section>
 
-                    {/* Expiry Selection */}
+                <section className="p-6 space-y-5">
+                    <SectionTitle>Settings</SectionTitle>
                     <div className="space-y-2">
-                        <Label>Expires In</Label>
+                        <Label className="text-xs font-medium">Expires in</Label>
                         <Select value={expiry} onValueChange={(v) => setExpiry(v as ExpiryType)}>
                             <SelectTrigger>
                                 <SelectValue placeholder="Select expiry" />
@@ -155,14 +152,15 @@ export default function UploadPage() {
                         </Select>
                     </div>
 
-                    {/* MIME Type Editing */}
                     <div className="space-y-2">
-                        <Label>MIME Type</Label>
+                        <Label className="text-xs font-medium" htmlFor="mime">MIME type</Label>
                         <div className="flex gap-2">
                             <Input
+                                id="mime"
                                 value={mimeType}
                                 onChange={(e) => setMimeType(e.target.value)}
                                 placeholder="e.g. application/json"
+                                className="font-mono text-sm"
                             />
                             <Button
                                 variant="outline"
@@ -173,18 +171,11 @@ export default function UploadPage() {
                             </Button>
                         </div>
                         <p className="text-xs text-muted-foreground">
-                            You can manually override the MIME type if needed (e.g. force text/plain for a .js file).
+                            Override the detected type if needed, e.g. force text/plain for a .js file.
                         </p>
                     </div>
-
-                    <div className="flex justify-end gap-3 pt-4">
-                        <Button variant="ghost" onClick={() => router.back()}>Cancel</Button>
-                        <Button onClick={handleUpload} disabled={!file || uploading}>
-                            {uploading ? 'Uploading...' : 'Upload File'}
-                        </Button>
-                    </div>
-                </CardContent>
-            </Card>
-        </div>
+                </section>
+            </div>
+        </PageShell>
     )
 }

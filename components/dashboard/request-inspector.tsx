@@ -6,26 +6,50 @@ import { toast } from 'sonner'
 import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 import { createClient } from '@/lib/supabase/client'
 import { Badge } from '@/components/ui/badge'
-import { Search, RotateCw, Hash, FileJson, Activity, Clock, Trash2 } from 'lucide-react'
+import { RotateCw, Activity, Trash2, ArrowLeft } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatDistanceToNow } from 'date-fns'
 import { Button } from '@/components/ui/button'
 import { MonacoEditor } from '@/components/ui/monaco-editor'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ShimmerRows } from '@/components/dashboard/page-shell'
+import { statusColor } from '@/components/dashboard/response-rules'
 
 type RequestLog = {
     id: string
     method: string
-    path?: string // Join with endpoint to get path usually, or stored directly
+    path?: string
     created_at: string
     status_code: number
-    headers: any
-    body: any
-    query_params: any
-    endpoint?: { path: string } // if joined
+    duration_ms?: number
+    headers: Record<string, unknown> | null
+    body: unknown
+    query_params: Record<string, unknown> | null
+    endpoint?: { path: string }
+}
+
+const TAB = "rounded-none border-b-2 border-transparent px-3 h-11 text-xs font-medium uppercase tracking-wide data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+
+const Count = ({ n }: { n: number }) => <span className="ml-1.5 rounded bg-muted px-1.5 py-px font-mono text-[10px] text-muted-foreground">{n}</span>
+
+function KvTable({ data, empty }: { data: Record<string, unknown> | null; empty: string }) {
+    const entries = Object.entries(data || {})
+    if (entries.length === 0) return <p className="text-xs text-muted-foreground">{empty}</p>
+    return (
+        <div className="rounded-md border divide-y overflow-hidden">
+            {entries.map(([k, v]) => (
+                <div key={k} className="grid grid-cols-[minmax(8rem,1fr)_2fr] text-xs font-mono">
+                    <div className="px-3 py-2 text-muted-foreground border-r truncate" title={k}>{k}</div>
+                    <div className="px-3 py-2 break-all">{typeof v === 'string' ? v : JSON.stringify(v)}</div>
+                </div>
+            ))}
+        </div>
+    )
 }
 
 export function RequestInspector() {
     const [selectedLog, setSelectedLog] = useState<RequestLog | null>(null)
+    const [detailTab, setDetailTab] = useState('headers')
     const [confirmClear, setConfirmClear] = useState(false)
     const supabase = createClient()
     const queryClient = useQueryClient()
@@ -50,9 +74,10 @@ export function RequestInspector() {
         toast.success(`Cleared ${count ?? 0} logs`)
         queryClient.invalidateQueries({ queryKey: ['request_logs'] })
         queryClient.invalidateQueries({ queryKey: ['analytics'] })
+        queryClient.invalidateQueries({ queryKey: ['dashboard'] })
     }
 
-    const { data: logs = [], error, refetch: fetchLogs, isFetching } = useQuery({
+    const { data: logs = [], error, refetch: fetchLogs, isFetching, isLoading } = useQuery({
         queryKey: ['request_logs'],
         queryFn: async () => {
             const { data, error } = await supabase
@@ -63,7 +88,7 @@ export function RequestInspector() {
 
             if (error) throw error
 
-            return data.map((log: any) => ({
+            return data.map((log: RequestLog) => ({
                 ...log,
                 path: log.endpoint?.path || 'Unknown'
             })) as RequestLog[]
@@ -71,172 +96,108 @@ export function RequestInspector() {
         refetchInterval: 2000 // Poll every 2s for "live" feel
     })
 
-    const isConnected = !error && logs.length >= 0
     const errorMsg = error ? (error as Error).message : null
 
-    const getStatusColor = (code: number) => {
-        if (code >= 200 && code < 300) return "text-green-500"
-        if (code >= 300 && code < 400) return "text-blue-500"
-        if (code >= 400 && code < 500) return "text-red-500"
-        return "text-yellow-500"
-    }
-
-    // Key-Value Table Component
-    const KvTable = ({ data, title, icon: Icon }: { data: any, title: string, icon: any }) => {
-        const entries = Object.entries(data || {})
-        if (entries.length === 0) return (
-            <div className="mb-6">
-                <div className="flex items-center gap-2 mb-2 text-muted-foreground/60">
-                    <Icon className="w-3 h-3" />
-                    <h3 className="text-[10px] font-bold uppercase tracking-wider">{title}</h3>
-                </div>
-                <div className="p-4 text-center text-xs text-muted-foreground italic border border-border/50 rounded-md bg-muted/20">
-                    No {title.toLowerCase()}
-                </div>
-            </div>
-        )
-        return (
-            <div className="mb-6">
-                <div className="flex items-center gap-2 mb-2 text-muted-foreground/60">
-                    <Icon className="w-3 h-3" />
-                    <h3 className="text-[10px] font-bold uppercase tracking-wider">{title}</h3>
-                </div>
-                <div className="border border-border/50 rounded-md overflow-hidden bg-muted/20">
-                    {entries.map(([k, v], i) => (
-                        <div key={k} className={`flex text-xs font-mono border-b border-border/50 last:border-0 ${i % 2 === 0 ? 'bg-transparent' : 'bg-muted/10'}`}>
-                            <div className="w-1/3 p-2 text-blue-500 border-r border-border/50 truncate shrink-0" title={k}>{k}</div>
-                            <div className="w-2/3 p-2 text-foreground/80 break-all max-h-[60px] overflow-y-auto custom-scrollbar">{String(v)}</div>
-                        </div>
-                    ))}
-                </div>
-            </div>
-        )
-    }
-
     return (
-        <div className="flex h-[calc(100vh-140px)] border border-border rounded-lg bg-card overflow-hidden shadow-2xl">
-            {/* List Column */}
-            <div className="w-1/3 border-r border-border flex flex-col bg-muted/20">
-                <div className="p-3 border-b border-border bg-card">
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                            <div className={cn("h-2 w-2 rounded-full", isConnected ? "bg-green-500 animate-pulse" : "bg-red-500")} />
-                            <span className="text-xs font-medium text-foreground">Live Traffic</span>
-                        </div>
-                        <div className="flex items-center gap-1">
-                            <Button variant="ghost" size="icon" className={cn("h-6 w-6 text-muted-foreground hover:text-foreground hover:bg-muted", isFetching && "animate-spin")} onClick={() => fetchLogs()} title="Refresh">
-                                <RotateCw className="h-3 w-3" />
-                            </Button>
-                            <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-destructive hover:bg-destructive/10" onClick={() => setConfirmClear(true)} disabled={logs.length === 0} title="Clear all logs">
-                                <Trash2 className="h-3 w-3" />
-                            </Button>
-                        </div>
+        <div className="flex h-full min-h-0">
+            {/* List */}
+            <div className={cn("w-full md:w-96 md:border-r flex-col min-h-0 bg-muted/10", selectedLog ? "hidden md:flex" : "flex")}>
+                <div className="flex items-center justify-between h-11 px-4 border-b bg-card shrink-0">
+                    <div className="flex items-center gap-2">
+                        <span className={cn("h-2 w-2 rounded-full", errorMsg ? "bg-red-500" : "bg-green-500 animate-pulse")} />
+                        <span className="text-xs font-medium">{errorMsg ? 'Disconnected' : 'Live'}</span>
+                        <span className="text-xs text-muted-foreground">· {logs.length}</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                        <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground" onClick={() => fetchLogs()} title="Refresh" aria-label="Refresh">
+                            <RotateCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} />
+                        </Button>
+                        <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10" onClick={() => setConfirmClear(true)} disabled={logs.length === 0} title="Clear all logs" aria-label="Clear all logs">
+                            <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
                     </div>
                 </div>
 
                 {errorMsg && (
-                    <div className="bg-destructive/10 border-b border-destructive/20 p-2 text-[10px] text-destructive text-center">
-                        {errorMsg}
-                    </div>
+                    <div className="bg-destructive/10 border-b border-destructive/20 px-4 py-2 text-xs text-destructive">{errorMsg}</div>
                 )}
 
-                <div className="flex-1 overflow-y-auto custom-scrollbar">
-                    {logs.length === 0 ? (
-                        <div className="p-8 text-center text-muted-foreground text-xs italic">
-                            Waiting for requests...
+                <div className="flex-1 overflow-y-auto">
+                    {isLoading ? (
+                        <ShimmerRows rows={8} className="border-0 rounded-none" />
+                    ) : logs.length === 0 ? (
+                        <div className="p-8 text-center">
+                            <p className="text-sm font-medium">Waiting for requests</p>
+                            <p className="text-xs text-muted-foreground mt-1">Call any mock URL and it appears here within a couple of seconds.</p>
                         </div>
                     ) : (
                         logs.map((log) => (
-                            <div
+                            <button
                                 key={log.id}
                                 className={cn(
-                                    "p-3 border-b border-border/50 cursor-pointer transition-all hover:bg-muted/50 border-l-2",
-                                    selectedLog?.id === log.id ? "bg-muted border-l-primary" : "border-l-transparent"
+                                    "w-full text-left flex items-center gap-3 px-4 py-3 border-b transition-colors",
+                                    selectedLog?.id === log.id ? "bg-primary/10" : "hover:bg-muted/60"
                                 )}
                                 onClick={() => setSelectedLog(log)}
                             >
-                                <div className="flex items-center justify-between mb-1.5">
-                                    <Badge variant="outline" className="bg-muted text-foreground border-border text-[10px] px-1.5 py-0 h-5">
-                                        {log.method}
-                                    </Badge>
-                                    <span className={cn("text-xs font-mono font-bold", getStatusColor(log.status_code))}>
-                                        {log.status_code}
-                                    </span>
+                                <Badge variant={log.method.toLowerCase() as 'get'} className="uppercase px-1.5 py-0 text-[10px] w-14 justify-center shrink-0">{log.method}</Badge>
+                                <div className="min-w-0 flex-1">
+                                    <p className={cn("font-mono text-xs truncate", selectedLog?.id === log.id && "text-primary font-medium")}>{log.path}</p>
+                                    <p className="text-[11px] text-muted-foreground mt-0.5">{formatDistanceToNow(new Date(log.created_at), { addSuffix: true })}</p>
                                 </div>
-                                <div className="font-mono text-[11px] text-muted-foreground truncate mb-1">
-                                    /api/mock{log.path}
-                                </div>
-                                <div className="text-[10px] text-muted-foreground flex items-center gap-1">
-                                    <Clock className="w-3 h-3" />
-                                    {formatDistanceToNow(new Date(log.created_at), { addSuffix: true })}
-                                </div>
-                            </div>
+                                <span className="flex items-center gap-1.5 font-mono text-xs shrink-0">
+                                    <span className={`h-1.5 w-1.5 rounded-full ${statusColor(log.status_code)}`} />{log.status_code}
+                                </span>
+                            </button>
                         ))
                     )}
                 </div>
             </div>
 
-            {/* Details Column */}
-            <div className="flex-1 flex flex-col bg-background min-h-0">
+            {/* Details */}
+            <div className={cn("flex-1 flex-col min-h-0 min-w-0", selectedLog ? "flex" : "hidden md:flex")}>
                 {selectedLog ? (
-                    <div className="flex flex-col h-full min-h-0">
-                        {/* Header */}
-                        <div className="p-6 border-b border-border bg-card">
-                            <div className="flex justify-between items-start">
-                                <div>
-                                    <div className="flex items-center gap-3 mb-2">
-                                        <Badge variant="outline" className="bg-muted text-foreground border-border font-mono text-sm px-3 py-1">
-                                            {selectedLog.method}
-                                        </Badge>
-                                        <span className="font-mono text-lg text-foreground/80">
-                                            /api/mock{selectedLog.path}
-                                        </span>
-                                    </div>
-                                    <div className="text-xs text-muted-foreground font-mono flex items-center gap-3">
-                                        <span>ID: {selectedLog.id}</span>
-                                        <span>•</span>
-                                        <span>{new Date(selectedLog.created_at).toLocaleString()}</span>
-                                    </div>
-                                </div>
-                                <div className="text-right">
-                                    <div className={cn("text-2xl font-bold", getStatusColor(selectedLog.status_code))}>
-                                        {selectedLog.status_code}
-                                    </div>
-                                </div>
-                            </div>
+                    <>
+                        <div className="flex items-center gap-3 min-h-11 px-4 md:px-6 py-2 border-b bg-card shrink-0">
+                            <Button variant="ghost" size="icon" className="h-7 w-7 -ml-1 md:hidden" onClick={() => setSelectedLog(null)} aria-label="Back to list">
+                                <ArrowLeft className="h-4 w-4" />
+                            </Button>
+                            <Badge variant={selectedLog.method.toLowerCase() as 'get'} className="uppercase px-1.5 py-0 text-[10px]">{selectedLog.method}</Badge>
+                            <span className="font-mono text-sm truncate flex-1 min-w-0">{selectedLog.path}</span>
+                            <span className="flex items-center gap-1.5 font-mono text-sm font-medium shrink-0">
+                                <span className={`h-2 w-2 rounded-full ${statusColor(selectedLog.status_code)}`} />{selectedLog.status_code}
+                            </span>
                         </div>
 
-                        {/* Content */}
-                        <div className="flex-1 overflow-y-auto p-6 min-h-0">
-                            <KvTable title="Request Headers" icon={Hash} data={selectedLog.headers} />
+                        <dl className="flex flex-wrap gap-x-8 gap-y-2 px-4 md:px-6 py-3 border-b text-xs shrink-0">
+                            <div><dt className="text-muted-foreground">Time</dt><dd className="mt-0.5">{new Date(selectedLog.created_at).toLocaleString()}</dd></div>
+                            {selectedLog.duration_ms != null && <div><dt className="text-muted-foreground">Duration</dt><dd className="mt-0.5 font-mono">{selectedLog.duration_ms} ms</dd></div>}
+                            <div className="min-w-0"><dt className="text-muted-foreground">Request ID</dt><dd className="mt-0.5 font-mono truncate" title={selectedLog.id}>{selectedLog.id}</dd></div>
+                        </dl>
 
-                            <KvTable title="Query Parameters" icon={Search} data={selectedLog.query_params} />
-
-                            <div className="flex flex-col h-[300px] min-h-[300px]">
-                                <div className="flex items-center gap-2 mb-2 text-muted-foreground/60 flex-none">
-                                    <FileJson className="w-3 h-3" />
-                                    <h3 className="text-[10px] font-bold uppercase tracking-wider">Request Body</h3>
-                                </div>
-                                <div className="flex-1 rounded-md border border-border/50 overflow-hidden bg-card">
-                                    {selectedLog.body ? (
-                                        <MonacoEditor
-                                            value={JSON.stringify(selectedLog.body, null, 2)}
-                                            readOnly={true}
-                                            className="h-full"
-                                        />
-                                    ) : (
-                                        <div className="h-full flex items-center justify-center text-xs text-muted-foreground italic bg-muted/20">
-                                            No Body Content
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                        <Tabs value={detailTab} onValueChange={setDetailTab} className="flex-1 min-h-0 flex flex-col">
+                            <TabsList className="h-auto w-full justify-start rounded-none border-b bg-card p-0 px-3 overflow-x-auto shrink-0">
+                                <TabsTrigger value="headers" className={TAB}>Headers <Count n={Object.keys(selectedLog.headers || {}).length} /></TabsTrigger>
+                                <TabsTrigger value="query" className={TAB}>Query <Count n={Object.keys(selectedLog.query_params || {}).length} /></TabsTrigger>
+                                <TabsTrigger value="body" className={TAB}>Body {selectedLog.body ? null : <Count n={0} />}</TabsTrigger>
+                            </TabsList>
+                            <TabsContent value="headers" className="mt-0 flex-1 min-h-0 overflow-y-auto p-4 md:p-6">
+                                <KvTable data={selectedLog.headers} empty="No headers" />
+                            </TabsContent>
+                            <TabsContent value="query" className="mt-0 flex-1 min-h-0 overflow-y-auto p-4 md:p-6">
+                                <KvTable data={selectedLog.query_params} empty="No query parameters" />
+                            </TabsContent>
+                            <TabsContent value="body" className="mt-0 flex-1 min-h-0">
+                                {selectedLog.body
+                                    ? <MonacoEditor path={`log-${selectedLog.id}.json`} value={JSON.stringify(selectedLog.body, null, 2)} readOnly className="h-full" />
+                                    : <p className="p-6 text-xs text-muted-foreground">No body</p>}
+                            </TabsContent>
+                        </Tabs>
+                    </>
                 ) : (
-                    <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground gap-4">
-                        <Activity className="w-16 h-16 opacity-10" />
-                        <div className="text-sm font-medium">Select a request to view details</div>
+                    <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground gap-3">
+                        <Activity className="w-10 h-10 opacity-20" />
+                        <p className="text-sm">Select a request to see its details</p>
                     </div>
                 )}
             </div>
@@ -251,4 +212,3 @@ export function RequestInspector() {
         </div>
     )
 }
-

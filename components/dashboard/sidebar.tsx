@@ -2,20 +2,20 @@
 
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { LayoutGrid, Network, Settings, LogOut, Hexagon, BarChart3, Terminal, Sun, Moon, Braces, FileStack, Code, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
+import { LayoutDashboard, ChartLine, Route, ScrollText, FolderOpen, Globe, FileJson, Settings, LogOut, Hexagon, Sun, Moon, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useTheme } from "next-themes"
 import { cn } from '@/lib/utils'
 import { createClient } from '@/lib/supabase/client'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 
 const navItems = [
-    { href: '/dashboard', label: 'Dashboard', icon: LayoutGrid },
-    { href: '/endpoints', label: 'Endpoints', icon: Network },
-    { href: '/requests', label: 'Logs', icon: Terminal },
-    { href: '/analytics', label: 'Analytics', icon: BarChart3 },
-    { href: '/files', label: 'Files', icon: FileStack },
-    { href: '/host-html', label: 'Host HTML', icon: Code },
-    { href: '/gui-editor', label: 'GUI Editor', icon: Braces },
+    { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { href: '/analytics', label: 'Analytics', icon: ChartLine },
+    { href: '/endpoints', label: 'Endpoints', icon: Route },
+    { href: '/requests', label: 'Logs', icon: ScrollText },
+    { href: '/files', label: 'Files', icon: FolderOpen },
+    { href: '/host-html', label: 'Host HTML', icon: Globe },
+    { href: '/gui-editor', label: 'GUI Editor', icon: FileJson },
     { href: '/settings', label: 'Settings', icon: Settings },
 ]
 
@@ -71,7 +71,13 @@ export function Sidebar({ className, onClose, collapsible = false }: SidebarProp
     }
 
     const mini = collapsible && collapsed
-    const item = "flex items-center gap-3 rounded-lg h-9 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    const item = "relative group flex items-center gap-3 rounded-lg h-9 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    const hint = (text: React.ReactNode) => mini && (
+        <span role="tooltip" className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-md border bg-popover px-2.5 py-1 text-xs font-medium text-popover-foreground shadow-md opacity-0 -translate-x-1 transition-all group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0">
+            {text}
+        </span>
+    )
+    const themeLabel = <><span className="dark:hidden">Dark mode</span><span className="hidden dark:inline">Light mode</span></>
     const itemPad = mini ? "justify-center px-0" : "px-3"
 
     return (
@@ -89,7 +95,7 @@ export function Sidebar({ className, onClose, collapsible = false }: SidebarProp
             </div>
 
             {/* Nav */}
-            <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+            <nav className={cn("flex-1 p-3 space-y-1", !mini && "overflow-y-auto")}>
                 {navItems.map(({ href, label, icon: Icon }) => {
                     const isActive = pathname === href || (href !== '/dashboard' && pathname.startsWith(href))
                     return (
@@ -97,7 +103,7 @@ export function Sidebar({ className, onClose, collapsible = false }: SidebarProp
                             key={href}
                             href={href}
                             onClick={onClose}
-                            title={mini ? label : undefined}
+                            aria-label={mini ? label : undefined}
                             aria-current={isActive ? 'page' : undefined}
                             className={cn(item, itemPad, isActive
                                 ? "bg-primary/10 text-primary"
@@ -105,6 +111,7 @@ export function Sidebar({ className, onClose, collapsible = false }: SidebarProp
                         >
                             <Icon className="h-4 w-4 shrink-0" />
                             {!mini && <span className="truncate">{label}</span>}
+                            {hint(label)}
                         </Link>
                     )
                 })}
@@ -123,28 +130,33 @@ export function Sidebar({ className, onClose, collapsible = false }: SidebarProp
                 <button
                     className={cn(item, itemPad, "w-full text-muted-foreground hover:bg-muted hover:text-foreground")}
                     onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
-                    title={mini ? 'Toggle theme' : undefined}
+                    aria-label={mini ? 'Toggle theme' : undefined}
                 >
-                    {resolvedTheme === 'dark' ? <Sun className="h-4 w-4 shrink-0" /> : <Moon className="h-4 w-4 shrink-0" />}
-                    {!mini && <span>{resolvedTheme === 'dark' ? 'Light mode' : 'Dark mode'}</span>}
+                    {/* CSS picks the icon/label: resolvedTheme is unknown during SSR, so branching on it breaks hydration */}
+                    <Sun className="h-4 w-4 shrink-0 hidden dark:block" />
+                    <Moon className="h-4 w-4 shrink-0 dark:hidden" />
+                    {!mini && themeLabel}
+                    {hint(themeLabel)}
                 </button>
                 <button
                     className={cn(item, itemPad, "w-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive")}
                     onClick={handleSignOut}
-                    title={mini ? 'Sign out' : undefined}
+                    aria-label={mini ? 'Sign out' : undefined}
                 >
                     <LogOut className="h-4 w-4 shrink-0" />
                     {!mini && <span>Sign out</span>}
+                    {hint('Sign out')}
                 </button>
                 {collapsible && (
                     <button
                         className={cn(item, itemPad, "w-full text-muted-foreground hover:bg-muted hover:text-foreground")}
                         onClick={toggle}
-                        title={mini ? 'Expand sidebar (⌘B)' : 'Collapse sidebar (⌘B)'}
+                        title={mini ? undefined : 'Collapse sidebar (⌘B)'}
                         aria-label={mini ? 'Expand sidebar' : 'Collapse sidebar'}
                     >
                         {mini ? <PanelLeftOpen className="h-4 w-4 shrink-0" /> : <PanelLeftClose className="h-4 w-4 shrink-0" />}
                         {!mini && <span>Collapse</span>}
+                        {hint('Expand sidebar  ⌘B')}
                     </button>
                 )}
             </div>

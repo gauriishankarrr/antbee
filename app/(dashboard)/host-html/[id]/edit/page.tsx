@@ -4,7 +4,7 @@ import { useState, useEffect, use } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import { PageShell, SectionTitle, Shimmer } from '@/components/dashboard/page-shell'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -124,52 +124,42 @@ export default function EditHtmlPage({ params }: { params: Promise<{ id: string 
 
     if (loading) {
         return (
-            <div className="flex h-full items-center justify-center">
-                <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+            <div className="flex h-full flex-col">
+                <div className="h-16 border-b bg-card px-6 flex items-center"><Shimmer className="h-4 w-48" /></div>
+                <div className="flex-1 p-6 space-y-3">{Array.from({ length: 12 }, (_, i) => <Shimmer key={i} className="h-3" />)}</div>
             </div>
         )
     }
 
     return (
-        <div className="flex flex-col h-[calc(100vh-2rem)] p-6 space-y-6">
-            <div className="flex justify-between items-center">
-                <div>
-                    <h1 className="text-3xl font-bold tracking-tight">Edit HTML</h1>
-                    <p className="text-muted-foreground mt-1">
-                        Modify the content and settings of your hosted page.
-                    </p>
-                </div>
-                <div className="flex gap-2">
-                    <Button variant="ghost" onClick={() => router.back()}>Cancel</Button>
-                    <Button onClick={handleSave} disabled={saving}>
-                        {saving ? (
-                            <>
-                                <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...
-                            </>
-                        ) : (
-                            <>
-                                <Save className="mr-2 h-4 w-4" /> Save Changes
-                            </>
-                        )}
-                    </Button>
-                </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 h-full min-h-0">
-                {/* Settings Panel */}
-                <Card className="h-fit bg-card/50 backdrop-blur-sm">
-                    <CardContent className="p-6 space-y-4">
+        <PageShell
+            full
+            title={<span className="font-mono">{name || 'Edit page'}</span>}
+            description="Edit the content and settings of your hosted page."
+            actions={<>
+                <Button variant="ghost" size="sm" onClick={() => router.back()}>Back</Button>
+                <Button size="sm" onClick={handleSave} disabled={saving}>
+                    {saving ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Save className="h-3.5 w-3.5 mr-1.5" />}
+                    {saving ? 'Saving…' : 'Save'}
+                </Button>
+            </>}
+        >
+            <div className="h-full grid grid-cols-1 lg:grid-cols-[20rem_1fr] overflow-y-auto lg:overflow-hidden">
+                <aside className="border-b lg:border-b-0 lg:border-r bg-muted/10 divide-y lg:overflow-y-auto">
+                    <section className="p-6 space-y-5">
+                        <SectionTitle>Page</SectionTitle>
                         <div className="space-y-2">
-                            <Label>Page Name</Label>
+                            <Label className="text-xs font-medium" htmlFor="page-name">Page name</Label>
                             <Input
+                                id="page-name"
                                 value={name}
                                 onChange={(e) => setName(e.target.value)}
                                 placeholder="my-page.html"
+                                className="font-mono text-sm"
                             />
                         </div>
-
                         <div className="space-y-2">
-                            <Label>Expires In</Label>
+                            <Label className="text-xs font-medium">Expires in</Label>
                             <Select value={expiry} onValueChange={(v) => setExpiry(v as ExpiryType)}>
                                 <SelectTrigger>
                                     <SelectValue />
@@ -183,28 +173,24 @@ export default function EditHtmlPage({ params }: { params: Promise<{ id: string 
                                 </SelectContent>
                             </Select>
                         </div>
-
-                        <div className="pt-4 border-t border-border/50">
-                            <div className="flex items-start gap-3 p-3 rounded-lg bg-primary/10 text-primary text-sm">
-                                <Check className="h-5 w-5 mt-0.5 shrink-0" />
-                                <p>Pages will be served with <code>Content-Type: text/html</code> so browsers verify them as legitimate web pages.</p>
-                            </div>
+                    </section>
+                    <section className="p-6">
+                        <div className="flex items-start gap-2.5 text-xs text-muted-foreground leading-relaxed">
+                            <Check className="h-3.5 w-3.5 mt-0.5 shrink-0 text-primary" />
+                            <p>Served with <code className="font-mono text-foreground">Content-Type: text/html</code>, so the link renders as a web page.</p>
                         </div>
-                    </CardContent>
-                </Card>
+                    </section>
+                </aside>
 
-                {/* Editor Area */}
-                <Card className="col-span-2 flex flex-col min-h-0 h-full bg-card/50 backdrop-blur-sm border-border/50 overflow-hidden">
-                    <div className="flex-1 relative">
-                        <MonacoEditor
-                            value={code}
-                            onChange={(val) => setCode(val || '')}
-                            language="html"
-                            className="absolute inset-0"
-                        />
-                    </div>
-                </Card>
+                <div className="relative min-h-[600px] lg:min-h-0">
+                    <MonacoEditor
+                        value={code}
+                        onChange={(val) => setCode(val || '')}
+                        language="html"
+                        className="absolute inset-0"
+                    />
+                </div>
             </div>
-        </div>
+        </PageShell>
     )
 }

@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
-import { Plus, Search, MoreHorizontal, Play, Pause, Trash2, Loader2, AlertCircle, Network, Copy, X } from 'lucide-react'
+import { Plus, Search, Play, Pause, Trash2, Loader2, AlertCircle, Network, Copy, X, KeyRound } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
     Dialog,
@@ -16,8 +16,10 @@ import {
     DialogFooter,
     DialogHeader,
     DialogTitle,
-    DialogTrigger,
 } from '@/components/ui/dialog'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { PageShell, EmptyState, ShimmerRows } from '@/components/dashboard/page-shell'
+import { useRouter } from 'next/navigation'
 import { Label } from '@/components/ui/label'
 import Link from 'next/link'
 import { mockUrl } from '@/lib/mock-url'
@@ -32,11 +34,15 @@ type Endpoint = {
     method: string
     path: string
     is_active: boolean
+    require_api_key?: boolean
     created_at: string
 }
 
+const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
+
 export default function EndpointsPage() {
     const supabase = createClient()
+    const router = useRouter()
     const { data: endpoints = [], isLoading, refetch: fetchEndpoints } = useQuery({
         queryKey: ['endpoints'],
         queryFn: async () => {
@@ -69,15 +75,15 @@ export default function EndpointsPage() {
     const [isCreating, setIsCreating] = useState(false)
     const [error, setError] = useState<string | null>(null)
     const [searchQuery, setSearchQuery] = useState('')
+    const [methodFilter, setMethodFilter] = useState('ALL')
 
     const filteredEndpoints = useMemo(() => {
-        if (!searchQuery) return endpoints
         const lowerQ = searchQuery.toLowerCase()
         return endpoints.filter(e =>
-            e.path.toLowerCase().includes(lowerQ) ||
-            e.name.toLowerCase().includes(lowerQ)
+            (methodFilter === 'ALL' || e.method === methodFilter) &&
+            (!lowerQ || e.path.toLowerCase().includes(lowerQ) || e.name.toLowerCase().includes(lowerQ))
         )
-    }, [endpoints, searchQuery])
+    }, [endpoints, searchQuery, methodFilter])
 
     const handleCreateEndpoint = async () => {
         setError(null)
@@ -154,224 +160,200 @@ export default function EndpointsPage() {
         setDeleteId(null)
     }
 
-    return (
-        <div className="h-full overflow-y-auto">
-            <div className="p-8 space-y-8 animate-in bg-background min-h-[calc(100vh-2rem)]">
-                <div className="flex items-center justify-between">
-                    <div>
-                        <h2 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-foreground to-foreground/60 bg-clip-text text-transparent">Endpoints</h2>
-                        <p className="text-muted-foreground mt-1">Manage and monitor your API endpoints.</p>
-                    </div>
-                    <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-                        <DialogTrigger asChild>
-                            <Button className="shadow-lg shadow-primary/20 hover:shadow-primary/30 transition-all" suppressHydrationWarning>
-                                <Plus className="mr-2 h-4 w-4" />
-                                Create Endpoint
-                            </Button>
-                        </DialogTrigger>
-                        <DialogContent className="sm:max-w-[425px] glass-card border-white/10 bg-[#1e1e1e]">
-                            <DialogHeader>
-                                <DialogTitle>Create New Endpoint</DialogTitle>
-                                <DialogDescription className="text-white/60">
-                                    Setup a new mock endpoint for your API.
-                                </DialogDescription>
-                            </DialogHeader>
-                            <div className="grid gap-4 py-4">
-                                {error && (
-                                    <div className="p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-center gap-2">
-                                        <AlertCircle className="h-4 w-4" />
-                                        {error}
-                                    </div>
-                                )}
-                                <div className="grid gap-2">
-                                    <Label htmlFor="name">Name</Label>
-                                    <Input
-                                        id="name"
-                                        value={newEndpointName}
-                                        onChange={(e) => setNewEndpointName(e.target.value)}
-                                        placeholder="e.g. Get Users"
-                                        className="bg-white/5 border-white/10 focus:border-primary/50"
-                                    />
-                                </div>
-                                <div className="grid gap-2">
-                                    <Label htmlFor="method">Method</Label>
-                                    <select
-                                        id="method"
-                                        className="flex h-10 w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                                        value={newEndpointMethod}
-                                        onChange={(e) => setNewEndpointMethod(e.target.value)}
-                                    >
-                                        <option value="GET">GET</option>
-                                        <option value="POST">POST</option>
-                                        <option value="PUT">PUT</option>
-                                        <option value="DELETE">DELETE</option>
-                                        <option value="PATCH">PATCH</option>
-                                    </select>
-                                </div>
-                                <div className="grid gap-2">
-                                    <Label htmlFor="path">Path</Label>
-                                    <Input
-                                        id="path"
-                                        value={newEndpointPath}
-                                        onChange={(e) => setNewEndpointPath(e.target.value)}
-                                        placeholder="/api/users"
-                                        className="bg-white/5 border-white/10 focus:border-primary/50"
-                                    />
-                                </div>
-                            </div>
-                            <DialogFooter>
-                                <Button onClick={handleCreateEndpoint} disabled={isCreating}>
-                                    {isCreating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                    {isCreating ? 'Creating...' : 'Create Endpoint'}
-                                </Button>
-                            </DialogFooter>
-                        </DialogContent>
-                    </Dialog>
-                </div>
 
-                <div className="flex items-center space-x-2">
-                    <div className="relative flex-1 max-w-sm">
-                        <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+    const openCreate = () => { setError(null); setIsCreateOpen(true) }
+    const filtering = !!searchQuery || methodFilter !== 'ALL'
+
+    return (
+        <PageShell
+            title="Endpoints"
+            description={isLoading ? 'Loading…' : `${endpoints.length} endpoint${endpoints.length === 1 ? '' : 's'} · ${endpoints.filter(e => e.is_active).length} live`}
+            actions={<Button size="sm" onClick={openCreate}><Plus className="h-3.5 w-3.5 mr-1.5" /> New endpoint</Button>}
+        >
+            {(isLoading || endpoints.length > 0) && (
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                    <div className="relative flex-1 sm:max-w-sm">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                         <Input
-                            className="pl-9 bg-card/50 border-white/10 focus:bg-card transition-colors"
-                            placeholder="Search endpoints..."
+                            aria-label="Search endpoints"
+                            className="h-9 pl-9 pr-8 text-sm"
+                            placeholder="Search by name or path"
                             value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
+                            onChange={e => setSearchQuery(e.target.value)}
                         />
                         {searchQuery && (
-                            <button
-                                onClick={() => setSearchQuery('')}
-                                className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-white"
-                            >
-                                <X className="h-4 w-4" />
+                            <button onClick={() => setSearchQuery('')} aria-label="Clear search" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                                <X className="h-3.5 w-3.5" />
                             </button>
                         )}
                     </div>
-                </div>
-
-                <div className="rounded-xl border border-white/5 bg-card/40 backdrop-blur-sm shadow-sm overflow-hidden">
-                    <div className="relative w-full overflow-auto">
-                        <table className="w-full caption-bottom text-sm">
-                            <thead className="[&_tr]:border-b">
-                                <tr className="border-b border-white/5 transition-colors hover:bg-muted/50">
-                                    <th className="h-12 px-6 text-left align-middle font-medium text-muted-foreground">Endpoint</th>
-                                    <th className="h-12 px-6 text-left align-middle font-medium text-muted-foreground">Method</th>
-                                    <th className="h-12 px-6 text-left align-middle font-medium text-muted-foreground">Status</th>
-                                    <th className="h-12 px-6 text-left align-middle font-medium text-muted-foreground">Created</th>
-                                    <th className="h-12 px-6 text-right align-middle font-medium text-muted-foreground">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody className="[&_tr:last-child]:border-0">
-                                {isLoading ? (
-                                    <tr>
-                                        <td colSpan={5} className="p-8 text-center">
-                                            <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                                                <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                                                <p>Loading endpoints...</p>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ) : filteredEndpoints.length === 0 ? (
-                                    <tr>
-                                        <td colSpan={5} className="p-16 text-center text-muted-foreground">
-                                            <div className="flex flex-col items-center gap-3">
-                                                <div className="h-16 w-16 rounded-full bg-white/5 flex items-center justify-center mb-2">
-                                                    {searchQuery ? <Search className="h-6 w-6 opacity-30" /> : <Network className="h-8 w-8 opacity-30" />}
-                                                </div>
-                                                <p className="font-medium text-foreground text-lg">{searchQuery ? 'No matching endpoints' : 'No endpoints found'}</p>
-                                                <p className="text-sm text-white/40 max-w-[200px]">{searchQuery ? `No endpoints found matching "${searchQuery}"` : 'Create your first endpoint to get started.'}</p>
-                                                {searchQuery && (
-                                                    <Button variant="link" onClick={() => setSearchQuery('')} className="text-primary mt-2">
-                                                        Clear search
-                                                    </Button>
-                                                )}
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ) : (
-                                    filteredEndpoints.map((endpoint) => (
-                                        <tr key={endpoint.id} className="border-b border-white/5 transition-all hover:bg-white/[0.02] group">
-                                            <td className="p-6 align-middle">
-                                                <Link href={`/endpoints/${endpoint.id}`} className="flex flex-col gap-1">
-                                                    <span className="font-semibold text-foreground group-hover:text-primary transition-colors text-base">{endpoint.path}</span>
-                                                    <span className="text-xs text-muted-foreground">{endpoint.name}</span>
-                                                </Link>
-                                            </td>
-                                            <td className="p-6 align-middle">
-                                                <Badge variant="outline" className={cn(
-                                                    "uppercase font-mono text-xs px-2.5 py-0.5",
-                                                    endpoint.method === 'GET' && "border-blue-500/50 text-blue-400 bg-blue-500/10",
-                                                    endpoint.method === 'POST' && "border-green-500/50 text-green-400 bg-green-500/10",
-                                                    endpoint.method === 'DELETE' && "border-red-500/50 text-red-400 bg-red-500/10",
-                                                    endpoint.method === 'PUT' && "border-orange-500/50 text-orange-400 bg-orange-500/10",
-                                                    endpoint.method === 'PATCH' && "border-yellow-500/50 text-yellow-400 bg-yellow-500/10",
-                                                )}>
-                                                    {endpoint.method}
-                                                </Badge>
-                                            </td>
-                                            <td className="p-6 align-middle">
-                                                <span className={cn(
-                                                    "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border",
-                                                    endpoint.is_active
-                                                        ? "bg-green-500/10 text-green-500 border-green-500/20"
-                                                        : "bg-yellow-500/10 text-yellow-500 border-yellow-500/20"
-                                                )}>
-                                                    <span className={cn("h-1.5 w-1.5 rounded-full", endpoint.is_active ? "bg-green-500 animate-pulse" : "bg-yellow-500")} />
-                                                    {endpoint.is_active ? "Active" : "Paused"}
-                                                </span>
-                                            </td>
-                                            <td className="p-6 align-middle text-muted-foreground text-xs font-mono">
-                                                {formatDistanceToNow(new Date(endpoint.created_at), { addSuffix: true })}
-                                            </td>
-                                            <td className="p-6 align-middle text-right">
-                                                <div className="flex items-center justify-end gap-1 opacity-60 group-hover:opacity-100 transition-opacity">
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        className="h-8 w-8 hover:bg-white/10 hover:text-white"
-                                                        onClick={() => {
-                                                            navigator.clipboard.writeText(mockUrl(window.location.origin, { id: endpoint.team_id, slug: teamSlugs[endpoint.team_id] }, endpoint.path));
-                                                            toast.success("Copied URL to clipboard")
-                                                        }}
-                                                        title="Copy URL"
-                                                    >
-                                                        <Copy className="h-4 w-4" />
-                                                    </Button>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        className="h-8 w-8 hover:bg-white/10 hover:text-white"
-                                                        onClick={() => toggleEndpointStatus(endpoint.id, endpoint.is_active)}
-                                                        title={endpoint.is_active ? "Pause Endpoint" : "Activate Endpoint"}
-                                                    >
-                                                        {endpoint.is_active ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                                                    </Button>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        className="h-8 w-8 hover:bg-red-500/20 hover:text-red-400 text-muted-foreground"
-                                                        onClick={() => setDeleteId(endpoint.id)}
-                                                        title="Delete Endpoint"
-                                                    >
-                                                        <Trash2 className="h-4 w-4" />
-                                                    </Button>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    ))
+                    <div className="flex items-center gap-1 overflow-x-auto">
+                        {['ALL', ...METHODS].map(m => (
+                            <button
+                                key={m}
+                                onClick={() => setMethodFilter(m)}
+                                className={cn(
+                                    "h-8 px-2.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors",
+                                    methodFilter === m ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground",
                                 )}
-                            </tbody>
-                        </table>
+                            >
+                                {m === 'ALL' ? 'All' : m}
+                            </button>
+                        ))}
                     </div>
                 </div>
-            </div>
+            )}
+
+            {isLoading ? (
+                <ShimmerRows rows={8} />
+            ) : endpoints.length === 0 ? (
+                <EmptyState
+                    icon={Network}
+                    title="No endpoints yet"
+                    description="Create a mock endpoint and get a URL you can call right away."
+                    action={<Button size="sm" onClick={openCreate}><Plus className="h-3.5 w-3.5 mr-1.5" /> New endpoint</Button>}
+                />
+            ) : filteredEndpoints.length === 0 ? (
+                <EmptyState
+                    icon={Search}
+                    title="No matching endpoints"
+                    description={searchQuery ? `Nothing matches "${searchQuery}".` : `No ${methodFilter} endpoints.`}
+                    action={filtering && <Button variant="outline" size="sm" onClick={() => { setSearchQuery(''); setMethodFilter('ALL') }}>Clear filters</Button>}
+                />
+            ) : (
+                <div className="rounded-lg border bg-card overflow-hidden">
+                    <table className="w-full text-sm">
+                        <thead>
+                            <tr className="border-b text-xs text-muted-foreground">
+                                <th className="h-10 px-4 md:px-6 text-left font-medium">Endpoint</th>
+                                <th className="h-10 px-4 text-left font-medium hidden md:table-cell w-28">Status</th>
+                                <th className="h-10 px-4 text-left font-medium hidden lg:table-cell w-36">Created</th>
+                                <th className="h-10 px-4 md:px-6 w-32"><span className="sr-only">Actions</span></th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y">
+                            {filteredEndpoints.map(endpoint => {
+                                const slug = teamSlugs[endpoint.team_id]
+                                return (
+                                    <tr
+                                        key={endpoint.id}
+                                        onClick={() => router.push(`/endpoints/${endpoint.id}`)}
+                                        className="group cursor-pointer transition-colors hover:bg-muted/40"
+                                    >
+                                        <td className="px-4 md:px-6 py-3.5 max-w-0 w-full">
+                                            <div className="flex items-center gap-3 min-w-0">
+                                                <Badge variant={endpoint.method.toLowerCase() as 'get'} className="uppercase font-mono text-[10px] px-1.5 py-0 w-14 justify-center shrink-0">
+                                                    {endpoint.method}
+                                                </Badge>
+                                                <div className="min-w-0">
+                                                    <Link
+                                                        href={`/endpoints/${endpoint.id}`}
+                                                        onClick={e => e.stopPropagation()}
+                                                        className="flex items-center gap-1.5 font-medium truncate group-hover:text-primary"
+                                                    >
+                                                        <span className="truncate">{endpoint.name}</span>
+                                                        {endpoint.require_api_key && <KeyRound className="h-3 w-3 text-muted-foreground shrink-0" aria-label="API key required" />}
+                                                    </Link>
+                                                    <p className="font-mono text-xs text-muted-foreground truncate mt-0.5">
+                                                        {slug && <span className="opacity-60">{slug}</span>}{endpoint.path}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td className="px-4 py-3.5 hidden md:table-cell">
+                                            <span className={cn("inline-flex items-center gap-1.5 text-xs font-medium", endpoint.is_active ? "text-green-500" : "text-muted-foreground")}>
+                                                <span className={cn("h-1.5 w-1.5 rounded-full", endpoint.is_active ? "bg-green-500" : "bg-muted-foreground/50")} />
+                                                {endpoint.is_active ? "Live" : "Paused"}
+                                            </span>
+                                        </td>
+                                        <td className="px-4 py-3.5 text-xs text-muted-foreground whitespace-nowrap hidden lg:table-cell">
+                                            {formatDistanceToNow(new Date(endpoint.created_at), { addSuffix: true })}
+                                        </td>
+                                        <td className="px-4 md:px-6 py-3.5" onClick={e => e.stopPropagation()}>
+                                            <div className="flex items-center justify-end gap-0.5 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity">
+                                                <Button
+                                                    variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                                                    title="Copy URL" aria-label="Copy URL"
+                                                    onClick={() => {
+                                                        navigator.clipboard.writeText(mockUrl(window.location.origin, { id: endpoint.team_id, slug }, endpoint.path))
+                                                        toast.success("Copied URL to clipboard")
+                                                    }}
+                                                >
+                                                    <Copy className="h-3.5 w-3.5" />
+                                                </Button>
+                                                <Button
+                                                    variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                                                    onClick={() => toggleEndpointStatus(endpoint.id, endpoint.is_active)}
+                                                    title={endpoint.is_active ? "Pause" : "Make live"} aria-label={endpoint.is_active ? "Pause" : "Make live"}
+                                                >
+                                                    {endpoint.is_active ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                                                </Button>
+                                                <Button
+                                                    variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                                    onClick={() => setDeleteId(endpoint.id)}
+                                                    title="Delete" aria-label="Delete"
+                                                >
+                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                </Button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                )
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+
+            <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>New endpoint</DialogTitle>
+                        <DialogDescription>Pick a method and path. You can set the response next.</DialogDescription>
+                    </DialogHeader>
+                    <form
+                        className="space-y-4"
+                        onSubmit={e => { e.preventDefault(); handleCreateEndpoint() }}
+                    >
+                        {error && (
+                            <div className="p-3 rounded-md bg-destructive/10 text-destructive text-xs flex items-center gap-2">
+                                <AlertCircle className="h-4 w-4 shrink-0" /> {error}
+                            </div>
+                        )}
+                        <div className="space-y-2">
+                            <Label htmlFor="name" className="text-xs font-medium">Name</Label>
+                            <Input id="name" autoFocus value={newEndpointName} onChange={e => setNewEndpointName(e.target.value)} placeholder="Get users" />
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="path" className="text-xs font-medium">Method and path</Label>
+                            <div className="flex gap-2">
+                                <Select value={newEndpointMethod} onValueChange={setNewEndpointMethod}>
+                                    <SelectTrigger className="w-28 font-mono text-xs" aria-label="Method"><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                        {METHODS.map(m => <SelectItem key={m} value={m} className="font-mono text-xs">{m}</SelectItem>)}
+                                    </SelectContent>
+                                </Select>
+                                <Input id="path" value={newEndpointPath} onChange={e => setNewEndpointPath(e.target.value)} placeholder="/api/users" className="font-mono text-sm" />
+                            </div>
+                        </div>
+                        <DialogFooter>
+                            <Button type="button" variant="ghost" onClick={() => setIsCreateOpen(false)}>Cancel</Button>
+                            <Button type="submit" disabled={isCreating || !newEndpointName.trim() || !newEndpointPath.trim()}>
+                                {isCreating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                {isCreating ? 'Creating…' : 'Create endpoint'}
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+
             <DeleteConfirmDialog
                 open={!!deleteId}
                 onOpenChange={(open) => !open && setDeleteId(null)}
                 onConfirm={() => deleteId && handleDelete(deleteId)}
-                title="Delete Endpoint"
-                description="Are you sure you want to delete this endpoint? This action cannot be undone."
+                title="Delete endpoint"
+                description="This deletes the endpoint, its responses and rules. This cannot be undone."
             />
-        </div >
+        </PageShell>
     )
 }

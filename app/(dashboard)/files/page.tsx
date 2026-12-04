@@ -4,11 +4,10 @@ import { useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Plus, Copy, Trash2, Eye, File as FileIcon, MoreHorizontal, Pencil } from 'lucide-react'
+import { PageShell, EmptyState, ShimmerRows } from '@/components/dashboard/page-shell'
+import { Plus, Copy, Trash2, Eye, File as FileIcon, Pencil, Link2 } from 'lucide-react'
 import Link from 'next/link'
-import { formatFileSize, getExpiryLabel } from '@/lib/file-hosting'
+import { formatFileSize, getExpiryLabel, type ExpiryType } from '@/lib/file-hosting'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { EditFileDialog } from '@/components/file-hosting/edit-file-dialog'
@@ -100,98 +99,65 @@ export default function FilesPage() {
     }
 
     return (
-        <div className="flex flex-col h-full p-6 space-y-6">
-            <div className="flex justify-between items-center">
-                <div>
-                    <h1 className="text-3xl font-bold tracking-tight">Files</h1>
-                    <p className="text-muted-foreground mt-2">
-                        Host and share files with expiry options.
-                    </p>
+        <PageShell
+            title="Files"
+            description="Host and share files with optional expiry."
+            actions={
+                <Button size="sm" asChild>
+                    <Link href="/files/upload"><Plus className="h-3.5 w-3.5 mr-1.5" /> Upload file</Link>
+                </Button>
+            }
+        >
+            {loading ? (
+                <ShimmerRows />
+            ) : files.length === 0 ? (
+                <EmptyState
+                    icon={FileIcon}
+                    title="No files yet"
+                    description="Upload a file to get a shareable view link and a raw link."
+                    action={<Button size="sm" asChild><Link href="/files/upload"><Plus className="h-3.5 w-3.5 mr-1.5" /> Upload file</Link></Button>}
+                />
+            ) : (
+                <div className="rounded-lg border bg-card divide-y">
+                    {files.map((file) => (
+                        <div key={file.id} className="group flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-muted/30 transition-colors">
+                            <div className="h-9 w-9 shrink-0 rounded-md bg-primary/10 text-primary flex items-center justify-center">
+                                <FileIcon className="h-4 w-4" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2">
+                                    <span className="text-sm font-medium truncate" title={file.name}>{file.name}</span>
+                                    {isExpired(file) && <Badge variant="destructive" className="text-[10px] px-1.5 py-0">Expired</Badge>}
+                                </div>
+                                <div className="flex items-center gap-2 mt-0.5 text-xs text-muted-foreground">
+                                    <span className="font-mono truncate">{file.mime_type}</span>
+                                    <span>·</span>
+                                    <span className="shrink-0">{formatFileSize(file.size)}</span>
+                                    <span>·</span>
+                                    <span className="flex items-center gap-1 shrink-0"><Eye className="h-3 w-3" />{file.views}</span>
+                                </div>
+                            </div>
+                            <Badge variant={file.expiry_type === 'never' ? 'secondary' : 'outline'} className="text-[10px]">
+                                {getExpiryLabel(file.expiry_type as ExpiryType)}
+                            </Badge>
+                            <div className="flex items-center gap-1">
+                                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => copyLink(file.id, file.name, 'view')} title="Copy view link" aria-label="Copy view link">
+                                    <Link2 className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => copyLink(file.id, file.name, 'raw')} title="Copy raw link" aria-label="Copy raw link">
+                                    <Copy className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setEditingFile(file)} title="Edit" aria-label="Edit">
+                                    <Pencil className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={() => handleDelete(file.id, file.storage_path)} title="Delete" aria-label="Delete">
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                            </div>
+                        </div>
+                    ))}
                 </div>
-                <Link href="/files/upload">
-                    <Button>
-                        <Plus className="mr-2 h-4 w-4" />
-                        Upload File
-                    </Button>
-                </Link>
-            </div>
-
-            <Card className="flex-1 bg-card/50 backdrop-blur-sm border-border/50">
-                <CardContent className="p-0">
-                    <Table>
-                        <TableHeader>
-                            <TableRow className="hover:bg-muted/50 border-border/50">
-                                <TableHead>Name</TableHead>
-                                <TableHead>Type</TableHead>
-                                <TableHead>Size</TableHead>
-                                <TableHead>Expiry</TableHead>
-                                <TableHead>Views</TableHead>
-                                <TableHead className="text-right">Actions</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {loading ? (
-                                <TableRow>
-                                    <TableCell colSpan={6} className="h-24 text-center">
-                                        Loading files...
-                                    </TableCell>
-                                </TableRow>
-                            ) : files.length === 0 ? (
-                                <TableRow>
-                                    <TableCell colSpan={6} className="h-32 text-center text-muted-foreground">
-                                        No files uploaded yet.
-                                    </TableCell>
-                                </TableRow>
-                            ) : (
-                                files.map((file) => (
-                                    <TableRow key={file.id} className="group hover:bg-muted/50 border-border/50">
-                                        <TableCell className="font-medium">
-                                            <div className="flex items-center gap-2">
-                                                <div className="p-2 rounded-lg bg-primary/10 text-primary">
-                                                    <FileIcon className="h-4 w-4" />
-                                                </div>
-                                                <div className="flex flex-col">
-                                                    <span className="truncate max-w-[200px]" title={file.name}>{file.name}</span>
-                                                    {isExpired(file) && <span className="text-xs text-destructive">Expired</span>}
-                                                </div>
-                                            </div>
-                                        </TableCell>
-                                        <TableCell className="text-muted-foreground">{file.mime_type}</TableCell>
-                                        <TableCell className="text-muted-foreground">{formatFileSize(file.size)}</TableCell>
-                                        <TableCell>
-                                            <Badge variant={file.expiry_type === 'never' ? 'secondary' : 'outline'}>
-                                                {getExpiryLabel(file.expiry_type as any)}
-                                            </Badge>
-                                        </TableCell>
-                                        <TableCell>
-                                            <div className="flex items-center gap-1.5 text-muted-foreground">
-                                                <Eye className="h-3.5 w-3.5" />
-                                                <span>{file.views}</span>
-                                            </div>
-                                        </TableCell>
-                                        <TableCell className="text-right">
-                                            <div className="flex items-center justify-end gap-2">
-                                                <Button variant="ghost" size="icon" onClick={() => copyLink(file.id, file.name, 'view')} title="Copy View Link">
-                                                    <Eye className="h-4 w-4" />
-                                                </Button>
-                                                <Button variant="ghost" size="icon" onClick={() => copyLink(file.id, file.name, 'raw')} title="Copy Raw Link">
-                                                    <Copy className="h-4 w-4" />
-                                                </Button>
-                                                <Button variant="ghost" size="icon" onClick={() => setEditingFile(file)} title="Edit">
-                                                    <Pencil className="h-4 w-4" />
-                                                </Button>
-                                                <Button variant="ghost" size="icon" className="text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => handleDelete(file.id, file.storage_path)} title="Delete">
-                                                    <Trash2 className="h-4 w-4" />
-                                                </Button>
-                                            </div>
-                                        </TableCell>
-                                    </TableRow>
-                                ))
-                            )}
-                        </TableBody>
-                    </Table>
-                </CardContent>
-            </Card>
+            )}
 
             <EditFileDialog
                 file={editingFile}
@@ -207,6 +173,6 @@ export default function FilesPage() {
                 title="Delete File"
                 description="Are you sure you want to delete this file? This action cannot be undone."
             />
-        </div>
+        </PageShell>
     )
 }

@@ -4,9 +4,13 @@ import { useState } from 'react'
 import { MonacoEditor } from '@/components/ui/monaco-editor'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
-import { Download, Code, Eye, FileText } from 'lucide-react'
+import { Download, Code, Eye, FileText, Image as ImageIcon, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import Link from 'next/link'
+
+const TAB = "rounded-none border-b-2 border-transparent px-3 h-11 text-xs font-medium uppercase tracking-wide data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+
+const formatSize = (b: number) => b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`
 
 interface ViewClientProps {
     id: string
@@ -24,7 +28,6 @@ export function ViewClient({ id, name, mimeType, size }: ViewClientProps) {
 
     // Simple helpers for display logic
     const isImage = mimeType.startsWith('image/')
-    const isPdf = mimeType === 'application/pdf'
     // Broad check for text-like content to allow Code view
     const isText = mimeType.startsWith('text/') ||
         mimeType.includes('json') ||
@@ -63,70 +66,61 @@ export function ViewClient({ id, name, mimeType, size }: ViewClientProps) {
 
     return (
         <div className="flex flex-col h-screen bg-background">
-            <header className="flex items-center justify-between px-6 py-3 border-b border-border bg-card/50 backdrop-blur-xl">
-                <div className="flex items-center gap-3">
-                    <div className="bg-primary/10 p-2 rounded-lg text-primary">
-                        {isImage ? <Eye className="h-5 w-5" /> : <FileText className="h-5 w-5" />}
+            <Tabs defaultValue="preview" className="flex-1 min-h-0 flex flex-col gap-0" onValueChange={handleTabChange}>
+                <header className="flex flex-wrap items-center gap-x-3 gap-y-3 min-h-16 px-4 md:px-6 py-3 border-b bg-card shrink-0">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                        {isImage ? <ImageIcon className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
                     </div>
-                    <div>
-                        <h1 className="font-semibold text-lg leading-tight">{name}</h1>
-                        <p className="text-xs text-muted-foreground">{mimeType} • {(size / 1024).toFixed(2)} KB</p>
+                    <div className="min-w-0 flex-1">
+                        <h1 className="text-base font-semibold truncate">{name}</h1>
+                        <p className="text-xs text-muted-foreground font-mono truncate">{mimeType} · {formatSize(size)}</p>
                     </div>
-                </div>
-                <div className="flex items-center gap-2">
-                    <Link href={rawUrl} target="_blank" prefetch={false}>
-                        <Button variant="outline" size="sm">
-                            <Download className="mr-2 h-4 w-4" />
-                            Download Raw
-                        </Button>
-                    </Link>
-                </div>
-            </header>
+                    <Button variant="outline" size="sm" className="ml-auto" asChild>
+                        <Link href={rawUrl} target="_blank" prefetch={false}>
+                            <Download className="h-3.5 w-3.5 mr-1.5" /> Download
+                        </Link>
+                    </Button>
+                </header>
 
-            <div className="flex-1 overflow-hidden p-6">
-                <Tabs defaultValue="preview" className="h-full flex flex-col" onValueChange={handleTabChange}>
-                    <div className="flex justify-between items-center mb-4">
-                        <TabsList>
-                            <TabsTrigger value="preview" className="flex items-center gap-2">
-                                <Eye className="h-4 w-4" /> Preview
-                            </TabsTrigger>
-                            <TabsTrigger value="code" className="flex items-center gap-2" disabled={!isText}>
-                                <Code className="h-4 w-4" /> Code
-                            </TabsTrigger>
-                        </TabsList>
-                    </div>
+                <TabsList className="h-auto w-full justify-start rounded-none border-b bg-card p-0 px-3 shrink-0">
+                    <TabsTrigger value="preview" className={TAB}>
+                        <Eye className="h-3.5 w-3.5 mr-1.5" /> Preview
+                    </TabsTrigger>
+                    <TabsTrigger value="code" className={TAB} disabled={!isText} title={isText ? undefined : 'Not a text file'}>
+                        <Code className="h-3.5 w-3.5 mr-1.5" /> Source
+                    </TabsTrigger>
+                </TabsList>
 
-                    <TabsContent value="preview" className="flex-1 h-full border rounded-xl overflow-hidden bg-white/5 relative">
-                        {isImage ? (
-                            <div className="w-full h-full flex items-center justify-center overflow-auto p-4">
-                                <img src={rawUrl} alt={name} className="max-w-full max-h-full object-contain rounded-md shadow-sm" />
-                            </div>
-                        ) : (
-                            <iframe
-                                src={rawUrl}
-                                className="w-full h-full border-none bg-white"
-                                sandbox="allow-scripts"
-                                title="File Preview"
-                            />
-                        )}
-                    </TabsContent>
+                <TabsContent value="preview" className="mt-0 flex-1 min-h-0 relative bg-muted/20">
+                    {isImage ? (
+                        <div className="w-full h-full flex items-center justify-center overflow-auto p-6">
+                            <img src={rawUrl} alt={name} className="max-w-full max-h-full object-contain rounded-md border shadow-sm bg-card" />
+                        </div>
+                    ) : (
+                        <iframe
+                            src={rawUrl}
+                            className="w-full h-full border-none bg-white"
+                            sandbox="allow-scripts"
+                            title="File Preview"
+                        />
+                    )}
+                </TabsContent>
 
-                    <TabsContent value="code" className="flex-1 h-full border rounded-xl overflow-hidden bg-[#1e1e1e]">
-                        {loadingContent ? (
-                            <div className="flex items-center justify-center h-full text-muted-foreground">
-                                Loading code...
-                            </div>
-                        ) : (
-                            <MonacoEditor
-                                value={content}
-                                language={getLanguage()}
-                                readOnly={true}
-                                className="h-full"
-                            />
-                        )}
-                    </TabsContent>
-                </Tabs>
-            </div>
+                <TabsContent value="code" className="mt-0 flex-1 min-h-0">
+                    {loadingContent ? (
+                        <div className="flex items-center justify-center gap-2 h-full text-sm text-muted-foreground">
+                            <Loader2 className="h-4 w-4 animate-spin" /> Loading source…
+                        </div>
+                    ) : (
+                        <MonacoEditor
+                            value={content}
+                            language={getLanguage()}
+                            readOnly={true}
+                            className="h-full"
+                        />
+                    )}
+                </TabsContent>
+            </Tabs>
         </div>
     )
 }

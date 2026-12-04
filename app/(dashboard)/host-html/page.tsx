@@ -4,9 +4,8 @@ import { useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Plus, Copy, Trash2, ExternalLink, Code as CodeIcon, Clock, Pencil } from 'lucide-react'
+import { PageShell, EmptyState, ShimmerRows } from '@/components/dashboard/page-shell'
+import { Plus, Copy, Trash2, ExternalLink, Code as CodeIcon, Clock, Pencil, Eye } from 'lucide-react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
@@ -82,97 +81,59 @@ export default function HostHtmlListPage() {
     }
 
     return (
-        <div className="flex flex-col h-full p-6 space-y-6">
-            <div className="flex justify-between items-center">
-                <div>
-                    <h1 className="text-3xl font-bold tracking-tight">Host HTML</h1>
-                    <p className="text-muted-foreground mt-2">
-                        Host static HTML pages with direct render links.
-                    </p>
+        <PageShell
+            title="Host HTML"
+            description="Host static HTML pages with direct render links."
+            actions={
+                <Button size="sm" asChild>
+                    <Link href="/host-html/create"><Plus className="h-3.5 w-3.5 mr-1.5" /> New page</Link>
+                </Button>
+            }
+        >
+            {loading ? (
+                <ShimmerRows />
+            ) : files.length === 0 ? (
+                <EmptyState
+                    icon={CodeIcon}
+                    title="No HTML pages yet"
+                    description="Paste HTML and get a link that renders it directly in the browser."
+                    action={<Button size="sm" asChild><Link href="/host-html/create"><Plus className="h-3.5 w-3.5 mr-1.5" /> New page</Link></Button>}
+                />
+            ) : (
+                <div className="rounded-lg border bg-card divide-y">
+                    {files.map((file) => (
+                        <div key={file.id} className="group flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-muted/30 transition-colors">
+                            <div className="h-9 w-9 shrink-0 rounded-md bg-orange-500/10 text-orange-500 flex items-center justify-center">
+                                <CodeIcon className="h-4 w-4" />
+                            </div>
+                            <Link href={`/host-html/${file.id}/edit`} className="min-w-0 flex-1">
+                                <span className="block text-sm font-medium truncate hover:underline" title={file.name}>{file.name}</span>
+                                <span className="flex items-center gap-2 mt-0.5 text-xs text-muted-foreground">
+                                    <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{formatDistanceToNow(new Date(file.created_at), { addSuffix: true })}</span>
+                                    <span>·</span>
+                                    <span className="flex items-center gap-1"><Eye className="h-3 w-3" />{file.views}</span>
+                                    <span>·</span>
+                                    <span>{file.expiry_type !== 'never' && file.expires_at ? `Expires in ${formatDistanceToNow(new Date(file.expires_at))}` : 'Never expires'}</span>
+                                </span>
+                            </Link>
+                            <div className="flex items-center gap-1">
+                                <Button variant="ghost" size="icon" className="h-8 w-8" asChild title="Edit page">
+                                    <Link href={`/host-html/${file.id}/edit`} aria-label="Edit page"><Pencil className="h-3.5 w-3.5" /></Link>
+                                </Button>
+                                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openPage(file.id, file.name)} title="Open page" aria-label="Open page">
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => copyLink(file.id, file.name)} title="Copy direct link" aria-label="Copy direct link">
+                                    <Copy className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={() => handleDelete(file.id, file.storage_path)} title="Delete" aria-label="Delete">
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                            </div>
+                        </div>
+                    ))}
                 </div>
-                <Link href="/host-html/create">
-                    <Button>
-                        <Plus className="mr-2 h-4 w-4" />
-                        Host New Page
-                    </Button>
-                </Link>
-            </div>
-
-            <Card className="flex-1 bg-card/50 backdrop-blur-sm border-border/50">
-                <CardContent className="p-0">
-                    <Table>
-                        <TableHeader>
-                            <TableRow className="hover:bg-muted/50 border-border/50">
-                                <TableHead className="pl-6">Page Name</TableHead>
-                                <TableHead>Created</TableHead>
-                                <TableHead>Views</TableHead>
-                                <TableHead>Auto-Expiring</TableHead>
-                                <TableHead className="text-right pr-6">Actions</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {loading ? (
-                                <TableRow>
-                                    <TableCell colSpan={5} className="h-24 text-center">Loading pages...</TableCell>
-                                </TableRow>
-                            ) : files.length === 0 ? (
-                                <TableRow>
-                                    <TableCell colSpan={5} className="h-32 text-center text-muted-foreground">
-                                        No HTML pages hosted yet.
-                                    </TableCell>
-                                </TableRow>
-                            ) : (
-                                files.map((file) => (
-                                    <TableRow key={file.id} className="group hover:bg-muted/50 border-border/50">
-                                        <TableCell className="pl-6 font-medium">
-                                            <div className="flex items-center gap-2">
-                                                <div className="p-2 rounded-lg bg-orange-500/10 text-orange-500">
-                                                    <CodeIcon className="h-4 w-4" />
-                                                </div>
-                                                <span className="truncate max-w-[300px]" title={file.name}>{file.name}</span>
-                                            </div>
-                                        </TableCell>
-                                        <TableCell className="text-muted-foreground text-xs">
-                                            <div className="flex items-center gap-1">
-                                                <Clock className="h-3 w-3" />
-                                                {formatDistanceToNow(new Date(file.created_at), { addSuffix: true })}
-                                            </div>
-                                        </TableCell>
-                                        <TableCell>
-                                            <div className="flex items-center gap-1.5 text-muted-foreground">
-                                                {file.views}
-                                            </div>
-                                        </TableCell>
-                                        <TableCell>
-                                            <div className="text-muted-foreground text-xs">
-                                                {file.expiry_type !== 'never' ? formatDistanceToNow(new Date(file.expires_at!)) : 'Never'}
-                                            </div>
-                                        </TableCell>
-                                        <TableCell className="text-right pr-6">
-                                            <div className="flex items-center justify-end gap-2">
-                                                <Link href={`/host-html/${file.id}/edit`}>
-                                                    <Button variant="ghost" size="icon" title="Edit Page">
-                                                        <Pencil className="h-4 w-4" />
-                                                    </Button>
-                                                </Link>
-                                                <Button variant="ghost" size="icon" onClick={() => openPage(file.id, file.name)} title="Open Page">
-                                                    <ExternalLink className="h-4 w-4" />
-                                                </Button>
-                                                <Button variant="ghost" size="icon" onClick={() => copyLink(file.id, file.name)} title="Copy Direct Link">
-                                                    <Copy className="h-4 w-4" />
-                                                </Button>
-                                                <Button variant="ghost" size="icon" className="text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => handleDelete(file.id, file.storage_path)} title="Delete">
-                                                    <Trash2 className="h-4 w-4" />
-                                                </Button>
-                                            </div>
-                                        </TableCell>
-                                    </TableRow>
-                                ))
-                            )}
-                        </TableBody>
-                    </Table>
-                </CardContent>
-            </Card>
+            )}
 
             <DeleteConfirmDialog
                 open={!!deleteState}
@@ -181,6 +142,6 @@ export default function HostHtmlListPage() {
                 title="Delete Page"
                 description="Are you sure you want to delete this page? This cannot be undone."
             />
-        </div>
+        </PageShell>
     )
 }

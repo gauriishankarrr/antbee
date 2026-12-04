@@ -33,9 +33,10 @@ export async function updateSession(request: NextRequest) {
     // supabase.auth.getUser(). A simple mistake could make it very hard to debug
     // issues with users being randomly logged out.
 
-    const {
-        data: { user },
-    } = await supabase.auth.getUser()
+    // getClaims verifies the JWT locally against the project's cached JWKS (ES256), so page navigation
+    // doesn't wait on a Supabase Auth round trip like getUser() did. It still refreshes expired sessions.
+    const { data } = await supabase.auth.getClaims()
+    const user = data?.claims
 
     if (
         !user &&

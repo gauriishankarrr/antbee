@@ -1,5 +1,6 @@
 "use client"
 
+import { Shimmer } from '@/components/dashboard/page-shell'
 import { toast } from "sonner"
 import { use, useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
@@ -215,7 +216,15 @@ export default function EndpointDetailsPage({ params }: { params: Promise<{ id: 
         }
     }
 
-    if (isLoading) return <div className="p-8 text-sm text-muted-foreground">Loading…</div>
+    if (isLoading) return (
+        <div className="flex h-full flex-col">
+            <div className="h-16 border-b bg-card px-6 flex items-center gap-3"><Shimmer className="h-8 w-8" /><div className="space-y-2"><Shimmer className="h-4 w-40" /><Shimmer className="h-2.5 w-56 opacity-60" /></div></div>
+            <div className="flex-1 grid lg:grid-cols-[minmax(26rem,34rem)_1fr]">
+                <div className="border-r p-6 space-y-4"><Shimmer className="h-3 w-28" /><Shimmer className="h-9" /><Shimmer className="h-9" /><Shimmer className="h-24" /></div>
+                <div className="p-6 space-y-3">{Array.from({ length: 14 }, (_, i) => <Shimmer key={i} className="h-3" />)}</div>
+            </div>
+        </div>
+    )
     if (!endpoint) return <div className="p-8 text-sm">Endpoint not found. <Link href="/endpoints" className="underline">Back to endpoints</Link></div>
 
     const status = Number(draft.status) || 200

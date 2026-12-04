@@ -1,9 +1,10 @@
 'use client'
 
 import { VolumeChart } from '@/components/dashboard/volume-chart'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Activity, BarChart3, Clock, AlertTriangle, Download, Loader2 } from 'lucide-react'
+import { PageShell, SectionTitle } from '@/components/dashboard/page-shell'
+import { Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { createClient } from '@/lib/supabase/client'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -18,6 +19,13 @@ const RANGES: { value: string, label: string, hours?: number, count?: number }[]
     { value: '20', label: 'Last 20 requests', count: 20 },
     { value: '50', label: 'Last 50 requests', count: 50 },
     { value: '100', label: 'Last 100 requests', count: 100 },
+]
+const METHODS = ['ALL', 'GET', 'POST', 'PUT', 'DELETE', 'PATCH']
+const STATUS_CLASSES = [
+    { label: '2xx Success', test: (c: number) => c < 300, color: 'bg-green-500' },
+    { label: '3xx Redirect', test: (c: number) => c >= 300 && c < 400, color: 'bg-blue-500' },
+    { label: '4xx Client error', test: (c: number) => c >= 400 && c < 500, color: 'bg-red-500' },
+    { label: '5xx Server error', test: (c: number) => c >= 500, color: 'bg-yellow-500' },
 ]
 
 export default function AnalyticsPage() {
@@ -50,7 +58,8 @@ export default function AnalyticsPage() {
             const safeLogs = logs || []
             const total = safeLogs.length
             const errors = safeLogs.filter(l => l.status_code >= 400).length
-            const totalLatency = safeLogs.reduce((acc, curr) => acc + (Number(curr.duration_ms) || 0), 0)
+            const latencies = safeLogs.map(l => Number(l.duration_ms) || 0).sort((a, b) => a - b)
+            const totalLatency = latencies.reduce((a, b) => a + b, 0)
 
             // Chart Data
             const chart = [...safeLogs].reverse().map((l) => ({
@@ -63,15 +72,19 @@ export default function AnalyticsPage() {
                     totalRequests: total,
                     errorRate: total === 0 ? 0 : parseFloat(((errors / total) * 100).toFixed(2)),
                     avgLatency: total === 0 ? 0 : Math.round(totalLatency / total),
-                    successRate: total === 0 ? 100 : parseFloat((((total - errors) / total) * 100).toFixed(2))
+                    p95Latency: total === 0 ? 0 : latencies[Math.min(total - 1, Math.floor(total * 0.95))],
                 },
+                statusMix: STATUS_CLASSES.map(c => {
+                    const n = safeLogs.filter(l => c.test(l.status_code)).length
+                    return { ...c, n, pct: total === 0 ? 0 : (n / total) * 100 }
+                }),
                 logs: safeLogs,
                 chartData: chart
             }
         }
     })
 
-    const stats = data?.stats || { totalRequests: 0, errorRate: 0, avgLatency: 0, successRate: 100 }
+    const stats = data?.stats || { totalRequests: 0, errorRate: 0, avgLatency: 0, p95Latency: 0 }
     const recentLogs = data?.logs || []
     const chartData = data?.chartData || []
 
@@ -103,133 +116,74 @@ export default function AnalyticsPage() {
         document.body.removeChild(link)
     }
 
+    const tiles = [
+        { label: 'Requests', value: stats.totalRequests.toLocaleString() },
+        { label: 'Avg. latency', value: `${stats.avgLatency} ms` },
+        { label: 'p95 latency', value: `${stats.p95Latency} ms` },
+        { label: 'Error rate', value: `${stats.errorRate}%`, bad: stats.errorRate > 0 },
+    ]
+
     return (
-        <div className="p-8 space-y-8 animate-in">
-            <div className="flex items-center justify-between">
-                <div>
-                    <h2 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-foreground to-foreground/60 bg-clip-text text-transparent">Usage Analytics</h2>
-                    <p className="text-muted-foreground mt-1">Real-time API monitoring and health metrics.</p>
+        <PageShell
+            title="Analytics"
+            description="Latency and status codes for recent mock traffic."
+            actions={<>
+                <Select value={filterMethod} onValueChange={setFilterMethod}>
+                    <SelectTrigger aria-label="Method" className="h-8 w-[130px] text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                        {METHODS.map(m => <SelectItem key={m} value={m} className="text-xs">{m === 'ALL' ? 'All methods' : m}</SelectItem>)}
+                    </SelectContent>
+                </Select>
+                <Select value={rangeValue} onValueChange={setRangeValue}>
+                    <SelectTrigger aria-label="Time range" className="h-8 w-[160px] text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                        {RANGES.map(r => <SelectItem key={r.value} value={r.value} className="text-xs">{r.label}</SelectItem>)}
+                    </SelectContent>
+                </Select>
+                <Button size="sm" variant="outline" onClick={exportCSV} disabled={recentLogs.length === 0}>
+                    <Download className="h-3.5 w-3.5 mr-1.5" /> Export CSV
+                </Button>
+            </>}
+        >
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-px rounded-lg border bg-border overflow-hidden">
+                {tiles.map(t => (
+                    <div key={t.label} className="bg-card p-5">
+                        <p className="text-xs text-muted-foreground">{t.label}</p>
+                        {loading
+                            ? <div className="mt-2 h-7 w-20 rounded bg-muted animate-pulse" />
+                            : <p className={`mt-1 text-2xl font-semibold tabular-nums ${t.bad ? 'text-destructive' : ''}`}>{t.value}</p>}
+                    </div>
+                ))}
+            </div>
+
+            <section className="rounded-lg border bg-card p-6 space-y-4">
+                <SectionTitle>Latency per request · {range.label.toLowerCase()}</SectionTitle>
+                {loading
+                    ? <div className="h-[280px] rounded bg-muted/50 animate-pulse" />
+                    : <VolumeChart data={chartData} name="Latency" unit=" ms" />}
+            </section>
+
+            <section className="rounded-lg border bg-card p-6 space-y-5">
+                <SectionTitle>Status codes</SectionTitle>
+                <div className="flex h-2 w-full rounded-full overflow-hidden bg-muted">
+                    {data?.statusMix.map(c => <div key={c.label} className={c.color} style={{ width: `${c.pct}%` }} />)}
                 </div>
-                <div className="flex items-center gap-2">
-                    <select
-                        aria-label="Time range"
-                        className="bg-card border border-border rounded-md h-9 text-sm px-3 focus:outline-none focus:ring-1 focus:ring-primary"
-                        value={rangeValue}
-                        onChange={(e) => setRangeValue(e.target.value)}
-                    >
-                        {RANGES.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
-                    </select>
-                    <Button variant="default" onClick={exportCSV} disabled={recentLogs.length === 0}>
-                        <Download className="mr-2 h-4 w-4" /> Export CSV
-                    </Button>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    {STATUS_CLASSES.map((c, i) => {
+                        const m = data?.statusMix[i]
+                        return (
+                            <div key={c.label} className="space-y-1">
+                                <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                                    <span className={`h-2 w-2 rounded-full ${c.color}`} />{c.label}
+                                </p>
+                                <p className="text-sm font-medium tabular-nums">
+                                    {m?.n ?? 0} <span className="text-muted-foreground font-normal">· {(m?.pct ?? 0).toFixed(1)}%</span>
+                                </p>
+                            </div>
+                        )
+                    })}
                 </div>
-            </div>
-
-            <div className="flex items-center gap-4">
-                <select
-                    className="bg-card border border-border rounded-md h-9 text-sm px-3 focus:outline-none focus:ring-1 focus:ring-primary w-[150px]"
-                    value={filterMethod}
-                    onChange={(e) => setFilterMethod(e.target.value)}
-                >
-                    <option value="ALL">All Methods</option>
-                    <option value="GET">GET</option>
-                    <option value="POST">POST</option>
-                    <option value="PUT">PUT</option>
-                    <option value="DELETE">DELETE</option>
-                    <option value="PATCH">PATCH</option>
-                </select>
-                {/* Placeholder for future Environment filter */}
-                <select className="bg-card border border-border rounded-md h-9 text-sm px-3 focus:outline-none focus:ring-1 focus:ring-primary opacity-50 cursor-not-allowed" disabled><option>Env: Production</option></select>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-3">
-                <Card className="glass-card">
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-medium text-muted-foreground">TOTAL REQUESTS</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="flex items-center gap-2">
-                            {loading ? <Loader2 className="h-6 w-6 animate-spin" /> : (
-                                <span className="text-4xl font-bold">{stats.totalRequests}</span>
-                            )}
-                        </div>
-                        <div className="mt-4 h-1 w-full bg-muted rounded-full overflow-hidden">
-                            <div className="h-full bg-blue-500 w-[100%]"></div>
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card className="glass-card">
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-medium text-muted-foreground">AVG. LATENCY</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="flex items-center gap-2">
-                            {loading ? <Loader2 className="h-6 w-6 animate-spin" /> : (
-                                <span className="text-4xl font-bold">{stats.avgLatency}ms</span>
-                            )}
-                        </div>
-                        <div className="mt-4 h-1 w-full bg-muted rounded-full overflow-hidden">
-                            <div className="h-full bg-yellow-500 w-[40%]"></div>
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card className="glass-card">
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-medium text-muted-foreground">ERROR RATE</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="flex items-center gap-2">
-                            {loading ? <Loader2 className="h-6 w-6 animate-spin" /> : (
-                                <span className="text-4xl font-bold">{stats.errorRate}%</span>
-                            )}
-                        </div>
-                        <div className="mt-4 h-1 w-full bg-muted rounded-full overflow-hidden">
-                            <div className="h-full bg-red-500" style={{ width: `${Math.min(stats.errorRate, 100)}%` }}></div>
-                        </div>
-                    </CardContent>
-                </Card>
-            </div>
-
-            <Card className="glass-card">
-                <CardHeader>
-                    <CardTitle>Request Latency Trend ({range.label})</CardTitle>
-                </CardHeader>
-                <CardContent className="pl-2">
-                    <VolumeChart data={chartData} />
-                </CardContent>
-            </Card>
-
-            <div className="grid md:grid-cols-2 gap-8">
-                <Card className="glass-card">
-                    <CardHeader><CardTitle>Status Code Distribution</CardTitle></CardHeader>
-                    <CardContent className="space-y-4">
-                        <div className="space-y-2">
-                            <div className="flex justify-between text-sm">
-                                <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-green-500" /> Success</span>
-                                <span>{stats.successRate}%</span>
-                            </div>
-                            <div className="h-2 w-full bg-muted rounded-full overflow-hidden"><div className="h-full bg-green-500" style={{ width: `${stats.successRate}%` }} /></div>
-                        </div>
-                        <div className="space-y-2">
-                            <div className="flex justify-between text-sm">
-                                <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-red-500" /> Error</span>
-                                <span>{stats.errorRate}%</span>
-                            </div>
-                            <div className="h-2 w-full bg-muted rounded-full overflow-hidden"><div className="h-full bg-red-500" style={{ width: `${stats.errorRate}%` }} /></div>
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card className="glass-card">
-                    <CardHeader className="flex flex-row items-center justify-between">
-                        <CardTitle>Performance Metrics</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="flex items-center justify-center p-8 text-muted-foreground text-sm">
-                            Real-time data enabled
-                        </div>
-                    </CardContent>
-                </Card>
-            </div>
-        </div>
+            </section>
+        </PageShell>
     )
 }
