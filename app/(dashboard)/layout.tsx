@@ -1,6 +1,7 @@
 'use client'
 
 import { Sidebar } from '@/components/dashboard/sidebar'
+import { TeamSlugPrompt } from '@/components/dashboard/team-slug-prompt'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Menu, X } from 'lucide-react'
@@ -46,6 +47,9 @@ export default function DashboardLayout({
             <main className="flex-1 flex flex-col min-h-0 overflow-hidden md:pt-0 pt-14">
                 {children}
             </main>
+
+            <TeamSlugPrompt />
+
         </div>
     )
 }

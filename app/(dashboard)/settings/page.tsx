@@ -136,7 +136,7 @@ export default function SettingsPage() {
     const saveSlug = async () => {
         if (!currentTeam) return
         setSavingSlug(true)
-        const slug = slugInput || null
+        const slug = slugInput
         const { error } = await supabase.from('teams').update({ slug }).eq('id', currentTeam.id).select('id').single()
         setSavingSlug(false)
         if (error) {
@@ -144,7 +144,7 @@ export default function SettingsPage() {
             return
         }
         setCurrentTeam({ ...currentTeam, slug })
-        toast.success(slug ? `Mock URLs now use /api/mock/${slug}/…` : 'Team URL name removed')
+        toast.success(`Mock URLs now use /api/mock/${slug}/…`)
     }
 
     const copyToClipboard = (text: string) => {
@@ -245,16 +245,16 @@ export default function SettingsPage() {
                                             className="h-9 flex-1 min-w-0 bg-transparent pr-3 font-mono text-sm outline-none"
                                         />
                                     </div>
-                                    <Button size="sm" onClick={saveSlug} disabled={savingSlug || slugInput === (currentTeam.slug ?? '') || (!!slugInput && !SLUG_RE.test(slugInput))}>
+                                    <Button size="sm" onClick={saveSlug} disabled={savingSlug || slugInput === (currentTeam.slug ?? '') || !SLUG_RE.test(slugInput)}>
                                         {savingSlug ? 'Saving…' : 'Save'}
                                     </Button>
                                 </div>
-                                <p className={cn("text-xs", slugInput && !SLUG_RE.test(slugInput) ? "text-destructive" : "text-muted-foreground")}>
-                                    {slugInput && !SLUG_RE.test(slugInput)
+                                <p className={cn("text-xs", !SLUG_RE.test(slugInput) ? "text-destructive" : "text-muted-foreground")}>
+                                    {!SLUG_RE.test(slugInput)
                                         ? '3–32 characters: lowercase letters, numbers and hyphens, not starting or ending with a hyphen.'
                                         : currentTeam.slug
                                             ? <>Mock URLs look like <code className="font-mono">/api/mock/{currentTeam.slug}/your/path</code>. Changing it breaks links that use the old name; links with the team ID keep working.</>
-                                            : 'Optional. Replaces the team ID in mock URLs with a readable name. Must be unique.'}
+                                            : 'Replaces the team ID in mock URLs with a readable name. Must be unique.'}
                                 </p>
                             </div>
 
