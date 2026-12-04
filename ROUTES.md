@@ -86,7 +86,7 @@ Steps, in order:
 1. **Env check:** URL, anon key and service key must exist, otherwise **500**.
 2. **Split the URL:** if the first segment is a UUID it is the `team_id`; the rest becomes the path.
    `/api/mock/3f2c…/users/1` → team `3f2c…`, path `/users/1`.
-3. **Find the endpoint** (service role): exact match on `path` + HTTP `method`, plus `team_id` if given. No `:param` wildcards.
+3. **Find the endpoint** (service role, one query that also embeds its rules, responses and team API keys): exact match on `path` + HTTP `method`, plus `team_id` if given. No `:param` wildcards.
    - 0 matches → **404** `{ error, path, method }`
    - 2+ matches (legacy URL, several teams) → **409** asking for the team-scoped URL
 4. **Paused** (`is_active = false`) → **503**.
@@ -99,7 +99,7 @@ Steps, in order:
    - A missing value matches **only** `not_equals`.
    - On match: if the rule has `action_status` / `action_body`, override status/body and stop; else if it has `response_id`, use that response and stop.
 9. **Delay:** sleep `delay_ms`.
-10. **Log** to `request_logs` with the **anon key**. RLS allows it only for active endpoints. `authorization`, `cookie`, `x-api-key` are stored as `[redacted]`. No `.select()`; a failed insert is only logged and does not affect the response.
+10. **Log** to `request_logs` with the **anon key**. RLS allows it only for active endpoints. `authorization`, `cookie`, `x-api-key` are stored as `[redacted]`. No `.select()`; runs in `after()` once the response is sent, and a failed insert is only logged.
 11. **Respond:** JSON body, chosen status (default 200), configured headers plus `X-AntBee-Rules-Count` and `X-AntBee-Matched-Rule` (if any).
 
 **Other methods:** Next.js handles these itself. `OPTIONS` returns 204 with an `Allow` header. `HEAD` runs the GET handler, but `req.method` is `HEAD`, so no endpoint matches and it returns 404. Anything else returns 405.

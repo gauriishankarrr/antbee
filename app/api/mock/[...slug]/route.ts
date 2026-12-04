@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest, NextResponse, after } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { createAdminClient } from '@/lib/supabase/admin'
 
@@ -30,16 +30,26 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
     const teamId = UUID_RE.test(slug[0]) ? slug[0] : null
     const mockPath = '/' + (teamId ? slug.slice(1) : slug).join('/')
 
-    // 1. Find Endpoint
+    // 1. Endpoint + rules + responses + team keys in ONE round trip (PostgREST embeds).
+    //    `!endpoint_id` pins the FK so response_rules is never mistaken for a join table.
     let query = supabase
         .from('endpoints')
-        .select('id, team_id, is_active, method, require_api_key')
+        .select(`id, team_id, is_active, method, require_api_key,
+            response_rules!endpoint_id(*),
+            endpoint_responses!endpoint_id(*),
+            teams(api_keys(key, is_active))`)
         .eq('path', mockPath)
         .eq('method', method)
+        .order('priority', { referencedTable: 'response_rules', ascending: true })
+        .order('created_at', { referencedTable: 'endpoint_responses', ascending: true })
     if (teamId) query = query.eq('team_id', teamId)
-    const { data: matches } = await query.limit(2)
+    const { data: matches, error: lookupError } = await query.limit(2)
     const lookupDone = performance.now()
 
+    if (lookupError) {
+        console.error("[Mock] Lookup Error:", lookupError)
+        return NextResponse.json({ error: "Lookup failed" }, { status: 500 })
+    }
     if (!matches || matches.length === 0) {
         return NextResponse.json({ error: "Endpoint not found", path: mockPath, method }, { status: 404 })
     }
@@ -54,19 +64,15 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
         return NextResponse.json({ error: "Endpoint is paused" }, { status: 503 })
     }
 
-    // 2-3. API keys (only if required), rules and responses are independent: fetch in parallel.
-    const [{ data: keys }, { data: rules }, { data: responses }] = await Promise.all([
-        endpoint.require_api_key
-            ? supabase.from('api_keys').select('key').eq('team_id', endpoint.team_id).eq('is_active', true)
-            : Promise.resolve({ data: null }),
-        supabase.from('response_rules').select('*').eq('endpoint_id', endpoint.id).order('priority', { ascending: true }),
-        supabase.from('endpoint_responses').select('*').eq('endpoint_id', endpoint.id).order('created_at', { ascending: true }),
-    ])
-    const dataDone = performance.now()
+    const rules: any[] = endpoint.response_rules ?? []
+    const responses: any[] = endpoint.endpoint_responses ?? []
+    const team: any = Array.isArray(endpoint.teams) ? endpoint.teams[0] : endpoint.teams
+    const keys: { key: string; is_active: boolean }[] = team?.api_keys ?? []
     let bodyMs = 0 // time spent waiting for the caller to upload the request body
 
     // API key: only endpoints marked require_api_key need one of the team's active keys.
-    if (endpoint.require_api_key && !keys?.some(k => k.key === req.headers.get('x-api-key'))) {
+    const sentKey = req.headers.get('x-api-key')
+    if (endpoint.require_api_key && !keys.some(k => k.is_active && k.key === sentKey)) {
         return NextResponse.json({ error: "Missing or invalid x-api-key header" }, { status: 401 })
     }
 
@@ -175,8 +181,7 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
     const totalMs = performance.now() - startTime
     const ms = (n: number) => n.toFixed(1)
     responseHeaders['Server-Timing'] = [
-        `lookup;dur=${ms(lookupDone - startTime)};desc="endpoint lookup"`,
-        `data;dur=${ms(dataDone - lookupDone)};desc="rules, responses, keys"`,
+        `db;dur=${ms(lookupDone - startTime)};desc="supabase lookup"`,
         `body;dur=${ms(bodyMs)};desc="request body upload"`,
         `delay;dur=${selectedResponse.delay_ms || 0};desc="configured delay"`,
         `total;dur=${ms(totalMs)}`,
@@ -188,8 +193,8 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
 
     // Logs are written with the anon key: RLS allows anon inserts for active endpoints only.
     // Anon can't SELECT request_logs, so no .select() here; a failed insert must not break the mock.
-    const anon = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } })
-    const { error: logError } = await anon.from('request_logs').insert({
+    // after(): the insert runs once the response is sent, so the caller doesn't wait on it.
+    const log = {
         endpoint_id: endpoint.id,
         method,
         status_code: responseStatus,
@@ -197,8 +202,12 @@ async function handleRequest(req: NextRequest, paramsPromise: Promise<{ slug: st
         headers: logHeaders,
         body: logBody,
         query_params: Object.fromEntries(req.nextUrl.searchParams),
+    }
+    after(async () => {
+        const anon = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } })
+        const { error: logError } = await anon.from('request_logs').insert(log)
+        if (logError) console.error("[Mock] Log Insert Error:", logError)
     })
-    if (logError) console.error("[Mock] Log Insert Error:", logError)
 
     return NextResponse.json(selectedResponse.body, {
         status: responseStatus,
