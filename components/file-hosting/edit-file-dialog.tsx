@@ -16,6 +16,7 @@ import { useState, useEffect } from 'react'
 import { EXPIRY_OPTIONS, ExpiryType, getExpiryLabel, calculateExpiryDate } from '@/lib/file-hosting'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
+import { Copy } from 'lucide-react'
 
 interface HostedFile {
     id: string
@@ -89,7 +90,7 @@ export function EditFileDialog({ file, open, onOpenChange, onSuccess }: EditFile
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-[425px]">
+            <DialogContent className="sm:max-w-[560px]">
                 <DialogHeader>
                     <DialogTitle>Edit File</DialogTitle>
                     <DialogDescription>
@@ -140,10 +141,25 @@ export function EditFileDialog({ file, open, onOpenChange, onSuccess }: EditFile
                                 <Input id={`meta-${k}`} value={meta[k]} onChange={e => setMeta(m => ({ ...m, [k]: e.target.value }))} className="col-span-3" />
                             </div>
                         ))}
-                        <p className="text-xs text-muted-foreground break-all">
-                            Now playing: <code>/api/audio/{file?.id}/now-playing</code><br />
-                            Live loop (MP3): <code>/api/audio/{file?.id}/live</code>
-                        </p>
+                        {file && [
+                            ['Stream', `/api/content/${file.id}/${encodeURIComponent(file.name)}`],
+                            ['Now playing', `/api/audio/${file.id}/now-playing`],
+                            ['Live loop', `/api/audio/${file.id}/live`],
+                        ].map(([label, path]) => {
+                            const url = window.location.origin + path
+                            return (
+                                <div key={path} className="grid grid-cols-4 items-center gap-4">
+                                    <Label className="text-right">{label}</Label>
+                                    <div className="col-span-3 flex gap-2">
+                                        <Input readOnly value={url} onFocus={e => e.target.select()} className="font-mono text-xs" />
+                                        <Button type="button" variant="outline" size="icon" className="shrink-0" aria-label={`Copy ${label} URL`}
+                                            onClick={() => navigator.clipboard.writeText(url).then(() => toast.success(`${label} URL copied`), () => toast.error('Could not copy'))}>
+                                            <Copy className="h-4 w-4" />
+                                        </Button>
+                                    </div>
+                                </div>
+                            )
+                        })}
                     </>)}
                 </div>
                 <DialogFooter>
