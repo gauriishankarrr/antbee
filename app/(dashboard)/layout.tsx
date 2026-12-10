@@ -14,7 +14,7 @@ export default function DashboardLayout({
     const [isMobileOpen, setIsMobileOpen] = useState(false)
 
     return (
-        <div className="flex h-screen bg-background text-foreground overflow-hidden">
+        <div className="flex h-dvh bg-background text-foreground overflow-hidden">
             {/* Desktop Sidebar */}
             <div className="hidden md:block">
                 <Sidebar collapsible />

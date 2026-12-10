@@ -83,7 +83,7 @@ export function Sidebar({ className, onClose, collapsible = false }: SidebarProp
 
     return (
         <aside className={cn(
-            "flex h-screen flex-col border-r bg-card transition-[width] duration-200",
+            "flex h-dvh flex-col border-r bg-card transition-[width] duration-200",
             mini ? "w-16" : "w-60",
             className,
         )}>

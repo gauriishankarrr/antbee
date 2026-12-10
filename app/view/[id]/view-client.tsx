@@ -65,7 +65,7 @@ export function ViewClient({ id, name, mimeType, size }: ViewClientProps) {
     }
 
     return (
-        <div className="flex flex-col h-screen bg-background">
+        <div className="flex flex-col h-dvh bg-background">
             <Tabs defaultValue="preview" className="flex-1 min-h-0 flex flex-col gap-0" onValueChange={handleTabChange}>
                 <header className="flex flex-wrap items-center gap-x-3 gap-y-3 min-h-16 px-4 md:px-6 py-3 border-b bg-card shrink-0">
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">

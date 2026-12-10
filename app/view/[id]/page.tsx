@@ -23,7 +23,7 @@ export default async function ViewFilePage({ params }: PageProps) {
     // Check Expiry
     if (fileData.expires_at && new Date(fileData.expires_at) < new Date()) {
         return (
-            <div className="min-h-screen grid place-items-center bg-background p-4">
+            <div className="min-h-dvh grid place-items-center bg-background p-4">
                 <div className="w-full max-w-sm rounded-lg border bg-card p-6 text-center shadow-sm">
                     <div className="mx-auto mb-4 h-10 w-10 rounded-full bg-destructive/10 flex items-center justify-center">
                         <AlertCircle className="h-5 w-5 text-destructive" />

@@ -8,7 +8,7 @@ export function AuthCard({ title, description, footer, children }: {
     children?: React.ReactNode
 }) {
     return (
-        <div className="min-h-screen grid place-items-center bg-background p-4">
+        <div className="min-h-dvh grid place-items-center bg-background p-4">
             <div className="w-full max-w-sm">
                 <div className="flex items-center justify-center gap-2.5 mb-6">
                     <Logo />
