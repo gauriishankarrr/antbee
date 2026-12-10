@@ -207,6 +207,13 @@ export default function EndpointDetailsPage({ params }: { params: Promise<{ id: 
 
     const mockUrl = endpoint ? buildMockUrl(typeof window === 'undefined' ? '' : window.location.origin, { id: endpoint.team_id, slug: teamSlug }, endpoint.path) : ''
 
+    const [copied, setCopied] = useState(false)
+    const copyUrl = async () => {
+        try { await navigator.clipboard.writeText(mockUrl) } catch { return toast.error("Could not copy. Copy the URL manually.") }
+        setCopied(true)
+        setTimeout(() => setCopied(false), 1500)
+    }
+
     const handleTest = async () => {
         if (!endpoint) return
         if (isDirty) toast.warning("Testing the saved version. Save to test your changes.")
@@ -257,17 +264,13 @@ export default function EndpointDetailsPage({ params }: { params: Promise<{ id: 
                         {!endpoint.is_active && <Badge variant="secondary" className="text-[10px]">Paused</Badge>}
                         {endpoint.require_api_key && <KeyRound className="h-3.5 w-3.5 text-muted-foreground" aria-label="API key required" />}
                     </div>
-                    <button
-                        className="group mt-0.5 flex items-center gap-2 max-w-full text-left"
-                        onClick={() => { navigator.clipboard.writeText(mockUrl); toast.success("URL copied") }}
-                        title="Copy mock URL"
-                    >
+                    <div className="mt-0.5 flex items-center gap-2 max-w-full">
                         <Badge variant={endpoint.method.toLowerCase() as 'get'} className="uppercase px-1.5 py-0 text-[10px]">{endpoint.method}</Badge>
-                        <span className="font-mono text-xs text-muted-foreground truncate group-hover:text-foreground">
-                            {teamSlug && <span className="opacity-60">{teamSlug}</span>}{endpoint.path}
-                        </span>
-                        <Copy className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 shrink-0" />
-                    </button>
+                        <span className="font-mono text-xs text-muted-foreground truncate" title={mockUrl}>{mockUrl}</span>
+                        <Button variant="outline" size="sm" className="h-6 px-2 text-[11px] shrink-0" onClick={copyUrl}>
+                            {copied ? <><Check className="h-3 w-3 mr-1" />Copied</> : <><Copy className="h-3 w-3 mr-1" />Copy URL</>}
+                        </Button>
+                    </div>
                     {!teamSlug && (
                         <Link href="/settings" className="text-[11px] text-primary hover:underline">
                             Use a team name instead of the ID in this URL →
