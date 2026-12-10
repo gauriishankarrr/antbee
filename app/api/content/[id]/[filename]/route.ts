@@ -7,7 +7,7 @@ import { createClient } from '@supabase/supabase-js'
 const INERT_TYPES = /^(image\/(png|jpe?g|gif|webp|avif|bmp|x-icon)|application\/pdf|video\/|audio\/)/i
 
 export async function GET(
-    _request: NextRequest,
+    request: NextRequest,
     { params }: { params: Promise<{ id: string, filename: string }> }
 ) {
     try {
@@ -30,27 +30,38 @@ export async function GET(
         }
 
         const { data: { publicUrl } } = supabase.storage.from('hosted_files').getPublicUrl(fileData.storage_path)
-        const upstream = await fetch(publicUrl)
+        // Pass Range through: audio players (iOS/CarPlay AVPlayer especially) need 206 responses to play and seek.
+        const range = request.headers.get('range')
+        const upstream = await fetch(publicUrl, range ? { headers: { range } } : undefined)
         if (!upstream.ok) {
             console.error('[API/Content] Storage Error:', upstream.status)
-            return new NextResponse('File content not found', { status: 404 })
+            return new NextResponse(upstream.status === 416 ? 'Range not satisfiable' : 'File content not found', { status: upstream.status === 416 ? 416 : 404 })
         }
-        const fileBlob = await upstream.blob()
 
-        const { error: viewError } = await supabase.rpc('increment_file_views', { file_id: id })
-        if (viewError) console.error('[API/Content] View count error:', viewError)
+        // Count a view only for the first request of a playback (not every seek/range chunk).
+        if (!range || range.startsWith('bytes=0-')) {
+            const { error: viewError } = await supabase.rpc('increment_file_views', { file_id: id })
+            if (viewError) console.error('[API/Content] View count error:', viewError)
+        }
 
         const headers: Record<string, string> = {
             'Content-Type': fileData.mime_type,
             'X-Content-Type-Options': 'nosniff',
             // Short cache so expiry and view counts stay roughly accurate.
             'Cache-Control': 'public, max-age=60',
+            'Accept-Ranges': 'bytes',
+            'Access-Control-Allow-Origin': '*',
         }
+        const contentRange = upstream.headers.get('content-range')
+        if (contentRange) headers['Content-Range'] = contentRange
+        // Only forward the length when the body wasn't re-encoded on the way (fetch decodes gzip).
+        const length = upstream.headers.get('content-length')
+        if (length && !upstream.headers.get('content-encoding')) headers['Content-Length'] = length
         if (!INERT_TYPES.test(fileData.mime_type)) {
             headers['Content-Security-Policy'] = 'sandbox allow-scripts allow-forms allow-popups allow-modals'
         }
 
-        return new NextResponse(fileBlob, { headers })
+        return new NextResponse(upstream.body, { status: upstream.status, headers })
     } catch (error) {
         console.error('[API/Content] Error:', error)
         return new NextResponse('Internal Server Error', { status: 500 })

@@ -71,6 +71,8 @@ All are client components using the browser client, so RLS limits data to the us
 |---|---|---|
 | `/api/health` | GET | [health/route.ts](app/api/health/route.ts) → `{ status: "ok", timestamp }` |
 | `/api/mock/...` | GET POST PUT DELETE PATCH | [mock/[...slug]/route.ts](app/api/mock/[...slug]/route.ts), see §4 |
+| `/api/audio/[id]/now-playing` | GET | [route.ts](app/api/audio/[id]/now-playing/route.ts) → title/artist/album/artwork + stream URLs |
+| `/api/audio/[id]/live` | GET | [route.ts](app/api/audio/[id]/live/route.ts) → endless looped MP3 stream, paced at its bitrate |
 | `/api/content/[id]/[filename]` | GET | [content/route.ts](app/api/content/[id]/[filename]/route.ts), see §5 |
 | `/view/[id]` | page | [view/[id]/page.tsx](app/view/[id]/page.tsx), see §5 |
 

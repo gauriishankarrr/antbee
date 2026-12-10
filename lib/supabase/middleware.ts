@@ -47,7 +47,8 @@ export async function updateSession(request: NextRequest) {
         !request.nextUrl.pathname.startsWith('/api/health') &&
         !request.nextUrl.pathname.startsWith('/api/mock') &&
         !request.nextUrl.pathname.startsWith('/view') &&
-        !request.nextUrl.pathname.startsWith('/api/content')
+        !request.nextUrl.pathname.startsWith('/api/content') &&
+        !request.nextUrl.pathname.startsWith('/api/audio')
     ) {
         // no user, potentially respond with 401 or redirect
         const url = request.nextUrl.clone()

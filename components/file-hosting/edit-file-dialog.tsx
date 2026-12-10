@@ -23,6 +23,7 @@ interface HostedFile {
     mime_type: string
     expiry_type: string
     expires_at: string | null
+    meta?: Record<string, string | number> | null
 }
 
 interface EditFileDialogProps {
@@ -36,12 +37,15 @@ export function EditFileDialog({ file, open, onOpenChange, onSuccess }: EditFile
     const [mimeType, setMimeType] = useState('')
     const [expiryType, setExpiryType] = useState<ExpiryType>('never')
     const [loading, setLoading] = useState(false)
+    const [meta, setMeta] = useState({ title: '', artist: '', album: '', artwork_url: '' })
     const supabase = createClient()
 
     useEffect(() => {
         if (file) {
             setMimeType(file.mime_type)
             setExpiryType(file.expiry_type as ExpiryType)
+            const m = file.meta ?? {}
+            setMeta({ title: String(m.title ?? ''), artist: String(m.artist ?? ''), album: String(m.album ?? ''), artwork_url: String(m.artwork_url ?? '') })
         }
     }, [file])
 
@@ -51,6 +55,12 @@ export function EditFileDialog({ file, open, onOpenChange, onSuccess }: EditFile
         try {
             setLoading(true)
             const updates: any = { mime_type: mimeType }
+            // Keep other meta keys (e.g. duration); drop blank fields.
+            if (mimeType.startsWith('audio/')) {
+                const next: Record<string, string | number> = { ...(file.meta ?? {}) }
+                for (const [k, v] of Object.entries(meta)) { if (v.trim()) next[k] = v.trim(); else delete next[k] }
+                updates.meta = next
+            }
 
             // Only restart the expiry clock (from now) when the expiry option actually changed.
             if (expiryType !== file.expiry_type) {
@@ -123,6 +133,18 @@ export function EditFileDialog({ file, open, onOpenChange, onSuccess }: EditFile
                             </Select>
                         </div>
                     </div>
+                    {mimeType.startsWith('audio/') && (<>
+                        {(['title', 'artist', 'album', 'artwork_url'] as const).map(k => (
+                            <div key={k} className="grid grid-cols-4 items-center gap-4">
+                                <Label htmlFor={`meta-${k}`} className="text-right capitalize">{k === 'artwork_url' ? 'Artwork URL' : k}</Label>
+                                <Input id={`meta-${k}`} value={meta[k]} onChange={e => setMeta(m => ({ ...m, [k]: e.target.value }))} className="col-span-3" />
+                            </div>
+                        ))}
+                        <p className="text-xs text-muted-foreground break-all">
+                            Now playing: <code>/api/audio/{file?.id}/now-playing</code><br />
+                            Live loop (MP3): <code>/api/audio/{file?.id}/live</code>
+                        </p>
+                    </>)}
                 </div>
                 <DialogFooter>
                     <Button type="submit" onClick={handleSave} disabled={loading}>
