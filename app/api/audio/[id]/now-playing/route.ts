@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { CORS, getAudio } from '@/lib/audio'
+import { CORS, getAudio, missingFile } from '@/lib/audio'
 
 export const dynamic = 'force-dynamic'
 
@@ -8,7 +8,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const { id } = await params
     const f = await getAudio(id)
     const headers = { ...CORS, 'Cache-Control': 'no-store' }
-    if (!f || !f.mime_type.startsWith('audio/')) return NextResponse.json({ error: 'Audio file not found' }, { status: 404, headers })
+    if (!f) return missingFile(id)
+    if (!f.mime_type.startsWith('audio/')) return NextResponse.json({ error: 'Audio file not found' }, { status: 404, headers })
     if (f.expires_at && new Date(f.expires_at) < new Date()) return NextResponse.json({ error: 'File has expired' }, { status: 410, headers })
 
     const origin = new URL(req.url).origin

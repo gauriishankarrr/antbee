@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { anonClient, getAudio } from '@/lib/audio'
+import { anonClient, getAudio, missingFile } from '@/lib/audio'
 import { mp3Info } from '@/lib/mp3'
 
 export const dynamic = 'force-dynamic'
@@ -13,7 +13,8 @@ export const maxDuration = 300 // Vercel cap; the stream ends just before it and
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
     const { id } = await params
     const f = await getAudio(id)
-    if (!f || !f.mime_type.startsWith('audio/')) return NextResponse.json({ error: 'Audio file not found' }, { status: 404 })
+    if (!f) return missingFile(id)
+    if (!f.mime_type.startsWith('audio/')) return NextResponse.json({ error: 'Audio file not found' }, { status: 404 })
     if (f.expires_at && new Date(f.expires_at) < new Date()) return NextResponse.json({ error: 'File has expired' }, { status: 410 })
 
     // shortcut: downloads the whole file per listener; add an in-memory cache if many listeners.

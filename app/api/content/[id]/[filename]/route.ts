@@ -22,7 +22,9 @@ export async function GET(
         const fileData = data?.[0]
 
         if (dbError || !fileData) {
-            return new NextResponse('File not found', { status: 404 })
+            // 410 if the file existed and was deleted, 404 if the id never did.
+            const { data: gone } = dbError ? { data: false } : await supabase.rpc('file_was_deleted', { p_id: id })
+            return gone ? new NextResponse('File has been deleted', { status: 410 }) : new NextResponse('File not found', { status: 404 })
         }
 
         if (fileData.expires_at && new Date(fileData.expires_at) < new Date()) {
